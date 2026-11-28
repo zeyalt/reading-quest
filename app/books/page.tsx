@@ -265,7 +265,7 @@ export default function BooksPage() {
           <p className="text-xs font-extrabold" style={{ color: 'var(--color-muted)' }}>{books.length} books · shared collection</p>
         </div>
         <div className="flex gap-2">
-          <Link href="/books/add-photo"
+          <Link href="/books/add-isbn"
             className="sticker-sm sticker-press flex items-center gap-1.5 px-3 py-2 text-sm font-extrabold"
             style={{ background: 'var(--candy-sky)', color: '#fff' }}>
             <Camera size={15} /> Scan

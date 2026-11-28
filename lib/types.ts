@@ -18,6 +18,7 @@ export interface Book {
   cover_color: string
   created_at: string
   is_active: boolean
+  isbn?: string | null
 }
 
 export interface ReadingLog {
