@@ -72,15 +72,20 @@ export interface PointsTransaction {
   created_at: string
 }
 
+// One label per book. Decide fiction vs non-fiction first, then take the
+// first label that fits:
+//   Fiction, by form:        Comics → Early Readers → Picture Books → Mystery → Chapter Books
+//   Non-fiction, by subject: Science & Nature → People & Places → Life & Learning
+// Language is a separate field, so it is never a category.
 export type Category =
+  | 'Picture Books'
+  | 'Early Readers'
+  | 'Chapter Books'
   | 'Mystery'
-  | 'Fiction'
-  | 'Non-Fiction'
-  | 'Comic'
-  | 'Singapore'
-  | 'Science'
-  | 'Chinese'
-  | 'Other'
+  | 'Comics'
+  | 'Science & Nature'
+  | 'People & Places'
+  | 'Life & Learning'
 
 export type Language =
   | 'English'
@@ -90,14 +95,14 @@ export type Language =
   | 'Other'
 
 export const CATEGORIES: Category[] = [
+  'Picture Books',
+  'Early Readers',
+  'Chapter Books',
   'Mystery',
-  'Fiction',
-  'Non-Fiction',
-  'Comic',
-  'Singapore',
-  'Science',
-  'Chinese',
-  'Other',
+  'Comics',
+  'Science & Nature',
+  'People & Places',
+  'Life & Learning',
 ]
 
 export const LANGUAGES: Language[] = [
@@ -109,14 +114,19 @@ export const LANGUAGES: Language[] = [
 ]
 
 export const CATEGORY_COLORS: Record<Category, string> = {
-  Mystery: '#4A90D9',
-  Fiction: '#00C9A7',
-  'Non-Fiction': '#5C6BC0',
-  Comic: '#FF6B35',
-  Singapore: '#EE4266',
-  Science: '#2EC4B6',
-  Chinese: '#E85D75',
-  Other: '#845EC2',
+  'Picture Books': '#EE4266',
+  'Early Readers': '#00A88C',
+  'Chapter Books': '#4A90D9',
+  Mystery: '#5C6BC0',
+  Comics: '#FF6B35',
+  'Science & Nature': '#2E9E5B',
+  'People & Places': '#D97706',
+  'Life & Learning': '#845EC2',
+}
+
+// Fallback for rows that still carry a retired label (e.g. an old cached book).
+export function categoryOf(c: string): Category {
+  return (CATEGORIES as string[]).includes(c) ? (c as Category) : 'Chapter Books'
 }
 
 export const LANGUAGE_FLAGS: Record<Language, string> = {

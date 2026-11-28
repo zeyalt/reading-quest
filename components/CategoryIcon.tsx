@@ -1,24 +1,24 @@
 import {
-  Search,
+  Image,
+  Sprout,
   BookOpen,
-  GraduationCap,
-  Zap,
-  MapPin,
-  FlaskConical,
-  Languages,
-  Archive,
+  Search,
+  MessageSquare,
+  Leaf,
+  Globe,
+  HeartHandshake,
 } from 'lucide-react'
-import { Category, CATEGORY_COLORS } from '@/lib/types'
+import { Category, CATEGORY_COLORS, categoryOf } from '@/lib/types'
 
 const ICONS: Record<Category, React.ComponentType<{ size?: number; strokeWidth?: number; color?: string }>> = {
+  'Picture Books': Image,
+  'Early Readers': Sprout,
+  'Chapter Books': BookOpen,
   Mystery: Search,
-  Fiction: BookOpen,
-  'Non-Fiction': GraduationCap,
-  Comic: Zap,
-  Singapore: MapPin,
-  Science: FlaskConical,
-  Chinese: Languages,
-  Other: Archive,
+  Comics: MessageSquare,
+  'Science & Nature': Leaf,
+  'People & Places': Globe,
+  'Life & Learning': HeartHandshake,
 }
 
 interface Props {
@@ -28,8 +28,9 @@ interface Props {
 }
 
 export default function CategoryIcon({ category, size = 18, containerSize = 40 }: Props) {
-  const Icon = ICONS[category]
-  const color = CATEGORY_COLORS[category] ?? 'var(--color-primary)'
+  const c = categoryOf(category)
+  const Icon = ICONS[c]
+  const color = CATEGORY_COLORS[c]
 
   return (
     <div

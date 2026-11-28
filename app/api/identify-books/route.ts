@@ -41,7 +41,10 @@ export async function POST(req: NextRequest) {
 For each book, provide:
 - title (as accurate as possible)
 - author
-- your best guess at the category from this list: Mystery, Fiction, Comic, Singapore, Science, Chinese, Other
+- your best guess at the category, using exactly one of these labels. Decide fiction vs non-fiction first, then pick the first label that fits:
+  - Fiction, by form: Comics (panels and speech bubbles), Early Readers (graded learn-to-read series), Picture Books (pictures carry the story), Mystery, Chapter Books (any other fiction where the words carry the story)
+  - Non-fiction, by subject: Science & Nature, People & Places (biography, sport, history, countries), Life & Learning (manners, feelings, school skills, workbooks)
+  The book's language is never a category.
 
 Respond ONLY with a JSON array, no markdown, no explanation:
 [{"title": "...", "author": "...", "category": "..."}]

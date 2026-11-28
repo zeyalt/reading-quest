@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Search } from 'lucide-react'
 import type { Book } from '@/lib/types'
 
 interface BookOption {
@@ -24,15 +24,35 @@ export default function BookPickerDropdown({
 }: BookPickerDropdownProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
+  const [query, setQuery] = useState('')
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
 
   const selectedOption = options.find((opt) => opt.book.id === value)
   const selectedBook = selectedOption?.book
 
+  // Filter by title or author. Order is kept, so recently read books stay on top.
+  const q = query.trim().toLowerCase()
+  const visible = q
+    ? options.filter((o) => o.book.title.toLowerCase().includes(q) || (o.book.author ?? '').toLowerCase().includes(q))
+    : options
+
+  function open(next: boolean) {
+    setIsOpen(next)
+    setQuery('')
+    setHighlightedIndex(-1)
+  }
+
+  // Focus the search box on open, but only with a mouse/keyboard: on a phone
+  // the keyboard would cover the list, and the book you want is usually on top.
+  useEffect(() => {
+    if (isOpen && window.matchMedia('(pointer: fine)').matches) searchRef.current?.focus()
+  }, [isOpen])
+
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setIsOpen(false)
+        open(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -44,28 +64,31 @@ export default function BookPickerDropdown({
       if (!isOpen) return
       switch (e.key) {
         case 'Escape':
-          setIsOpen(false)
+          open(false)
           break
         case 'ArrowDown':
           e.preventDefault()
-          setHighlightedIndex((prev) => (prev < options.length - 1 ? prev + 1 : prev))
+          setHighlightedIndex((prev) => (prev < visible.length - 1 ? prev + 1 : prev))
           break
         case 'ArrowUp':
           e.preventDefault()
           setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : -1))
           break
-        case 'Enter':
+        case 'Enter': {
           e.preventDefault()
-          if (highlightedIndex >= 0) {
-            onChange(options[highlightedIndex].book.id)
-            setIsOpen(false)
+          // Enter with one match picks it, so typing a few letters is enough.
+          const pick = highlightedIndex >= 0 ? visible[highlightedIndex] : visible.length === 1 ? visible[0] : null
+          if (pick) {
+            onChange(pick.book.id)
+            open(false)
           }
           break
+        }
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, highlightedIndex, options, onChange])
+  }, [isOpen, highlightedIndex, visible, onChange])
 
   const getProgressPercent = (option: BookOption) => {
     return Math.round((option.prevPage / option.book.total_pages) * 100)
@@ -74,7 +97,7 @@ export default function BookPickerDropdown({
   return (
     <div ref={dropdownRef} style={{ position: 'relative', width: '100%' }}>
       <button
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => open(!isOpen)}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={isOpen}
@@ -125,7 +148,27 @@ export default function BookPickerDropdown({
               to { opacity: 1; transform: translateY(0); }
             }
           `}</style>
-          {options.map((option, idx) => {
+          <div style={{ position: 'sticky', top: -4, margin: -4, marginBottom: 4, padding: 6, background: 'var(--color-card)', zIndex: 1 }}>
+            <div className="flex items-center gap-2 rounded-lg px-3" style={{ background: 'var(--color-bg)', border: '2px solid var(--color-surface)', minHeight: 44 }}>
+              <Search size={16} style={{ color: 'var(--color-muted)', flexShrink: 0 }} />
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setHighlightedIndex(-1) }}
+                placeholder={`Search ${options.length} books…`}
+                aria-label="Search books"
+                className="flex-1 min-w-0 bg-transparent outline-none font-bold"
+                style={{ fontSize: 16, color: 'var(--color-text)' }}
+              />
+            </div>
+          </div>
+          {visible.length === 0 && (
+            <p style={{ padding: '14px 10px', fontSize: 13, fontWeight: 700, color: 'var(--color-muted)', textAlign: 'center' }}>
+              No books match “{query.trim()}”.
+            </p>
+          )}
+          {visible.map((option, idx) => {
             const progressPercent = getProgressPercent(option)
             const isHighlighted = highlightedIndex === idx
             return (
@@ -135,7 +178,7 @@ export default function BookPickerDropdown({
                 aria-selected={value === option.book.id}
                 onClick={() => {
                   onChange(option.book.id)
-                  setIsOpen(false)
+                  open(false)
                 }}
                 onMouseEnter={() => setHighlightedIndex(idx)}
                 style={{

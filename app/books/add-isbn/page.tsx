@@ -3,13 +3,85 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import type { IScannerControls } from '@zxing/browser'
 import { CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language } from '@/lib/types'
 import { toIsbn13 } from '@/lib/isbn'
 import type { IsbnLookup } from '@/app/api/lookup-isbn/route'
-import { AlertCircle, Barcode, BookOpen, Camera, CheckCircle2, ChevronLeft, Search } from 'lucide-react'
+import { AlertCircle, Barcode, BookOpen, Camera, CheckCircle2, ChevronLeft, Flashlight, Search } from 'lucide-react'
 
 type Step = 'scan' | 'looking' | 'confirm'
+
+// Camera features some phones expose but the DOM types don't list yet.
+type CameraCaps = MediaTrackCapabilities & {
+  zoom?: { min: number; max: number }
+  torch?: boolean
+  focusMode?: string[]
+}
+
+// The guide box is 78% x 38% of the preview; decode a slightly larger area so
+// the barcode doesn't have to sit perfectly inside it.
+const CROP_W = 0.9
+const CROP_H = 0.55
+
+async function applyZoom(track: MediaStreamTrack, zoom: number): Promise<boolean> {
+  return track
+    .applyConstraints({ advanced: [{ zoom } as MediaTrackConstraintSet] })
+    .then(() => true)
+    .catch(() => false)
+}
+
+// Copy the part of the frame under the guide box into `canvas`. The preview
+// uses object-fit: cover, so work out which part of the frame is visible first.
+function cropGuideArea(video: HTMLVideoElement, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): boolean {
+  const vw = video.videoWidth
+  const vh = video.videoHeight
+  const bw = video.clientWidth
+  const bh = video.clientHeight
+  if (!vw || !vh || !bw || !bh) return false
+  const scale = Math.max(bw / vw, bh / vh)
+  const visW = bw / scale
+  const visH = bh / scale
+  const sw = visW * CROP_W
+  const sh = visH * CROP_H
+  const sx = (vw - sw) / 2
+  const sy = (vh - sh) / 2
+  // Keep full detail, but cap the size so each attempt stays fast.
+  const out = Math.min(1, 1280 / sw)
+  canvas.width = Math.round(sw * out)
+  canvas.height = Math.round(sh * out)
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+  return true
+}
+
+type Decoder = (canvas: HTMLCanvasElement) => Promise<string | null>
+
+// Native BarcodeDetector where it supports EAN-13 (Chrome on Android), else zxing.
+async function makeDecoder(): Promise<Decoder> {
+  const BD = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector
+  if (BD) {
+    const formats = await BD.getSupportedFormats().catch(() => [] as string[])
+    if (formats.includes('ean_13')) {
+      const detector = new BD({ formats: ['ean_13'] })
+      return async (c) => (await detector.detect(c).catch(() => []))[0]?.rawValue ?? null
+    }
+  }
+  const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([
+    import('@zxing/browser'),
+    import('@zxing/library'),
+  ])
+  const hints = new Map<number, unknown>([
+    [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13]],
+    [DecodeHintType.TRY_HARDER, true],
+  ])
+  const reader = new BrowserMultiFormatReader(hints as Map<never, unknown>)
+  return async (c) => {
+    try { return reader.decodeFromCanvas(c).getText() } catch { return null }
+  }
+}
+
+interface BarcodeDetectorCtor {
+  new (opts: { formats: string[] }): { detect(src: CanvasImageSource): Promise<{ rawValue: string }[]> }
+  getSupportedFormats(): Promise<string[]>
+}
 
 interface Draft {
   isbn: string
@@ -29,8 +101,12 @@ const fieldStyle = { borderColor: 'var(--color-surface)', background: 'var(--col
 export default function AddIsbnPage() {
   const router = useRouter()
   const videoRef = useRef<HTMLVideoElement>(null)
-  const controlsRef = useRef<IScannerControls | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
   const busyRef = useRef(false)
+  const [zoomLevels, setZoomLevels] = useState<number[]>([])
+  const [zoom, setZoom] = useState(1)
+  const [torchSupported, setTorchSupported] = useState(false)
+  const [torchOn, setTorchOn] = useState(false)
   const [step, setStep] = useState<Step>('scan')
   const [cameraError, setCameraError] = useState('')
   const [typed, setTyped] = useState('')
@@ -40,8 +116,12 @@ export default function AddIsbnPage() {
   const [added, setAdded] = useState<string[]>([])
 
   const stopCamera = useCallback(() => {
-    controlsRef.current?.stop()
-    controlsRef.current = null
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
+    if (videoRef.current) videoRef.current.srcObject = null
+    setZoomLevels([])
+    setTorchSupported(false)
+    setTorchOn(false)
   }, [])
 
   const lookup = useCallback(async (raw: string) => {
@@ -76,30 +156,60 @@ export default function AddIsbnPage() {
     }
   }, [stopCamera])
 
-  // Live camera scanning while on the scan step. EAN-13 is the barcode printed
-  // on books; zxing works in Safari too, which has no native BarcodeDetector.
+  // Live camera scanning while on the scan step.
+  //  - Ask for HD: the default 640x480 feed leaves too few pixels per bar.
+  //  - Continuous focus, and zoom where supported: iPhones can't focus closer
+  //    than ~15 cm, so holding the book back and zooming in gives a sharp image.
+  //  - Decode only the area under the yellow guide box, at full resolution.
+  //  - Chrome on Android has a native BarcodeDetector; Safari uses zxing.
   useEffect(() => {
     if (step !== 'scan') return
     let cancelled = false
+    let timer = 0
     ;(async () => {
       try {
-        const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([
-          import('@zxing/browser'),
-          import('@zxing/library'),
-        ])
-        if (cancelled || !videoRef.current) return
-        const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13]]])
-        const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 })
-        const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: 'environment' } } },
-          videoRef.current,
-          (result) => {
-            const text = result?.getText()
-            if (text && toIsbn13(text)) lookup(text)
-          },
-        )
-        if (cancelled) controls.stop()
-        else controlsRef.current = controls
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        })
+        const video = videoRef.current
+        // Left the screen while the camera was starting: stop this stream only,
+        // so a newer one held in streamRef isn't touched or orphaned.
+        if (cancelled || !video) { stream.getTracks().forEach((t) => t.stop()); return }
+        streamRef.current = stream
+        video.srcObject = stream
+        await video.play()
+
+        const track = stream.getVideoTracks()[0]
+        const caps = (track.getCapabilities?.() ?? {}) as CameraCaps
+        if (caps.focusMode?.includes('continuous')) {
+          await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
+        }
+        setTorchSupported(!!caps.torch)
+        if (caps.zoom && caps.zoom.max > 1) {
+          const levels = [1, 2, 3].filter((z) => z >= caps.zoom!.min && z <= caps.zoom!.max)
+          setZoomLevels(levels)
+          // Start at 2x where possible, so the book is held far enough back to focus.
+          const start = levels.includes(2) ? 2 : levels[0]
+          await applyZoom(track, start)
+          setZoom(start)
+        }
+
+        const decode = await makeDecoder()
+        const canvas = document.createElement('canvas')
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        if (!ctx) throw new Error('Canvas not supported')
+
+        const tick = async () => {
+          if (cancelled) return
+          if (video.readyState >= 2 && !busyRef.current && cropGuideArea(video, canvas, ctx)) {
+            const text = await decode(canvas)
+            if (cancelled) return
+            if (text && toIsbn13(text)) { lookup(text); return }
+          }
+          timer = window.setTimeout(tick, 120)
+        }
+        tick()
       } catch (err) {
         if (cancelled) return
         const name = err instanceof Error ? err.name : ''
@@ -110,8 +220,20 @@ export default function AddIsbnPage() {
         )
       }
     })()
-    return () => { cancelled = true; stopCamera() }
+    return () => { cancelled = true; window.clearTimeout(timer); stopCamera() }
   }, [step, lookup, stopCamera])
+
+  async function pickZoom(z: number) {
+    const track = streamRef.current?.getVideoTracks()[0]
+    if (track && (await applyZoom(track, z))) setZoom(z)
+  }
+
+  async function toggleTorch() {
+    const track = streamRef.current?.getVideoTracks()[0]
+    if (!track) return
+    const next = !torchOn
+    await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] }).then(() => setTorchOn(next)).catch(() => {})
+  }
 
   async function addBook() {
     if (!draft) return
@@ -190,10 +312,37 @@ export default function AddIsbnPage() {
                 <p className="font-bold text-sm">{cameraError}</p>
               </div>
             )}
+            {!cameraError && (zoomLevels.length > 1 || torchSupported) && (
+              <div className="absolute bottom-2 left-0 right-0 flex justify-center gap-2">
+                {zoomLevels.length > 1 && zoomLevels.map((z) => (
+                  <button
+                    key={z}
+                    onClick={() => pickZoom(z)}
+                    aria-pressed={zoom === z}
+                    aria-label={`Zoom ${z}x`}
+                    className="rounded-full font-extrabold text-sm"
+                    style={{ minWidth: 44, height: 44, background: zoom === z ? '#FFC93C' : 'rgba(0,0,0,0.55)', color: zoom === z ? '#1A1A1A' : '#fff', border: '2px solid rgba(255,255,255,0.7)' }}
+                  >
+                    {z}×
+                  </button>
+                ))}
+                {torchSupported && (
+                  <button
+                    onClick={toggleTorch}
+                    aria-pressed={torchOn}
+                    aria-label="Torch"
+                    className="rounded-full flex items-center justify-center"
+                    style={{ width: 44, height: 44, background: torchOn ? '#FFC93C' : 'rgba(0,0,0,0.55)', color: torchOn ? '#1A1A1A' : '#fff', border: '2px solid rgba(255,255,255,0.7)' }}
+                  >
+                    <Flashlight size={18} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           {!cameraError && (
             <p className="text-sm text-center font-bold -mt-1" style={{ color: 'var(--color-muted)' }}>
-              Point at the barcode on the back cover. It scans by itself.
+              Fill the yellow box with the barcode, about a hand’s length away. It scans by itself.
             </p>
           )}
 

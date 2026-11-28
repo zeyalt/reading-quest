@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Pencil, Trash2, Plus, Check, X, Camera, BookOpen, Search, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Book, ReadingLog, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language } from '@/lib/types'
+import { Book, ReadingLog, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, categoryOf } from '@/lib/types'
 import { useUser } from '@/components/UserContext'
 import ProgressBar from '@/components/ProgressBar'
 import Toast from '@/components/Toast'
@@ -21,7 +21,7 @@ const emptyForm = (): BookForm => ({
   title: '',
   author: '',
   total_pages: '',
-  category: 'Fiction',
+  category: 'Picture Books',
   language: 'English',
 })
 
@@ -76,16 +76,18 @@ export default function BooksPage() {
   // Filters
   const [search, setSearch] = useState('')
   const [genreFilter, setGenreFilter] = useState<Category | 'All'>('All')
+  const [langFilter, setLangFilter] = useState<Language | 'All'>('All')
   const [pagesFilter, setPagesFilter] = useState<PagesBucket>('Any')
   const [sortBy, setSortBy] = useState<SortKey>('recent')
 
   // Pagination — show the library in pages of 20 so it never gets unwieldy.
   const PAGE_SIZE = 20
   const [page, setPage] = useState(1)
-  const filtersActive = search.trim() !== '' || genreFilter !== 'All' || pagesFilter !== 'Any'
+  const filtersActive = search.trim() !== '' || genreFilter !== 'All' || langFilter !== 'All' || pagesFilter !== 'Any'
   function clearFilters() {
     setSearch('')
     setGenreFilter('All')
+    setLangFilter('All')
     setPagesFilter('Any')
   }
 
@@ -113,7 +115,7 @@ export default function BooksPage() {
   // genre, length bucket, or sort) so the user isn't stranded on an empty page.
   useEffect(() => {
     setPage(1)
-  }, [search, genreFilter, pagesFilter, sortBy])
+  }, [search, genreFilter, langFilter, pagesFilter, sortBy])
 
   async function handleAdd() {
     if (!form.title.trim() || !form.total_pages) { setError('Title and page count are required.'); return }
@@ -217,6 +219,7 @@ export default function BooksPage() {
       if (!title.includes(searchLower) && !author.includes(searchLower)) return false
     }
     if (genreFilter !== 'All' && b.category !== genreFilter) return false
+    if (langFilter !== 'All' && b.language !== langFilter) return false
     if (!matchesPagesBucket(b.total_pages, pagesFilter)) return false
     return true
   })
@@ -360,6 +363,18 @@ export default function BooksPage() {
               {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
             <select
+              value={langFilter}
+              onChange={(e) => setLangFilter(e.target.value as Language | 'All')}
+              className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
+              style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
+              aria-label="Filter by language"
+            >
+              <option value="All">All languages</option>
+              {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </div>
+          <div className="flex gap-2 items-center mt-2">
+            <select
               value={pagesFilter}
               onChange={(e) => setPagesFilter(e.target.value as PagesBucket)}
               className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
@@ -370,18 +385,18 @@ export default function BooksPage() {
                 <option key={b} value={b}>{b === 'Any' ? 'Any length' : `${b} pages`}</option>
               ))}
             </select>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortKey)}
+              className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
+              style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
+              aria-label="Sort books"
+            >
+              {SORT_KEYS.map((k) => (
+                <option key={k} value={k}>Sort: {SORT_LABELS[k]}</option>
+              ))}
+            </select>
           </div>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className="w-full mt-2 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
-            style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
-            aria-label="Sort books"
-          >
-            {SORT_KEYS.map((k) => (
-              <option key={k} value={k}>Sort: {SORT_LABELS[k]}</option>
-            ))}
-          </select>
           {filtersActive && (
             <div className="flex items-center justify-between mt-2 px-1">
               <span className="text-xs font-bold" style={{ color: 'var(--color-muted)' }}>
@@ -436,7 +451,7 @@ export default function BooksPage() {
             const pct = progressPercent(cp, book.total_pages)
             const complete = cp >= book.total_pages
             const isEditing = editingId === book.id
-            const color = CATEGORY_COLORS[book.category]
+            const color = CATEGORY_COLORS[categoryOf(book.category)]
 
             return (
               <div key={book.id}>

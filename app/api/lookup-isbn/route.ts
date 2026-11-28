@@ -30,19 +30,28 @@ function toLanguage(code: string | undefined, title: string): Language {
   return code ? 'Other' : 'English'
 }
 
-function toCategory(subjects: string[], language: Language): Category {
+// A best guess from catalogue subject tags, following the rule in lib/types.ts:
+// fiction vs non-fiction first, then the first label that fits. The parent
+// confirms it on the scan screen.
+function toCategory(subjects: string[], pages: number | null): Category {
   const s = subjects.join(' ').toLowerCase()
-  if (/comic|graphic novel|manga/.test(s)) return 'Comic'
+  const fiction = /(?<!non-?)fiction|stories|fairy tales|picture book|novel/.test(s)
+  const nonfiction = /non-?fiction/.test(s)
+
+  if (nonfiction || (!fiction && /science|nature|animals|space|biography|history|sports|geography|manners|feelings/.test(s))) {
+    if (/science|nature|animals|space|technology|weather|body|dinosaur|plants/.test(s)) return 'Science & Nature'
+    if (/biography|history|sports|geography|countries|travel|singapore|people/.test(s)) return 'People & Places'
+    return 'Life & Learning'
+  }
+  if (/comic|graphic novel|manga/.test(s)) return 'Comics'
+  if (/readers|beginning reader|early reader|reading level/.test(s)) return 'Early Readers'
+  if (/picture book|board book/.test(s)) return 'Picture Books'
   if (/myster|detective/.test(s)) return 'Mystery'
-  if (/singapore/.test(s)) return 'Singapore'
-  // Kids' stories are often tagged "animals" too, so fiction wins over science.
-  if (/(?<!non-)fiction|stories|fairy tales|picture book/.test(s)) return 'Fiction'
-  if (/science|nature|animals|space/.test(s)) return 'Science'
-  if (/non-?fiction|history|biography|reference|education/.test(s)) return 'Non-Fiction'
-  return language === 'Chinese' ? 'Chinese' : 'Fiction'
+  // No useful tags: short books are almost always picture books.
+  return pages != null && pages <= 48 ? 'Picture Books' : 'Chapter Books'
 }
 
-type Found = Omit<IsbnLookup, 'isbn' | 'found' | 'existing'>
+type Found = Omit<IsbnLookup, 'isbn' | 'found' | 'existing' | 'category'> & { subjects: string[] }
 
 async function fromGoogle(isbn: string): Promise<Found | null> {
   // Without a key, Google shares one small anonymous daily quota across everyone.
@@ -58,7 +67,7 @@ async function fromGoogle(isbn: string): Promise<Found | null> {
     author: (v.authors ?? []).join(', '),
     total_pages: v.pageCount || null,
     language,
-    category: toCategory(v.categories ?? [], language),
+    subjects: v.categories ?? [],
     cover_url: v.imageLinks?.thumbnail?.replace('http://', 'https://') ?? null,
     source: 'google',
   }
@@ -78,7 +87,7 @@ async function fromOpenLibrary(isbn: string): Promise<Found | null> {
     author: (b.authors ?? []).map((a: { name: string }) => a.name).join(', '),
     total_pages: b.number_of_pages || null,
     language,
-    category: toCategory((b.subjects ?? []).map((s: { name: string }) => s.name), language),
+    subjects: (b.subjects ?? []).map((s: { name: string }) => s.name),
     cover_url: b.cover?.medium ? `${b.cover.medium}?default=false` : null,
     source: 'openlibrary',
   }
@@ -126,10 +135,7 @@ export async function GET(req: NextRequest) {
     found.total_pages = await medianPages(isbn).catch(() => null)
   }
 
-  if (chinesePublisher && found && found.language !== 'Chinese') {
-    found.language = 'Chinese'
-    if (found.category === 'Fiction') found.category = 'Chinese'
-  }
+  if (chinesePublisher && found) found.language = 'Chinese'
 
   // Books added before ISBNs were stored can only be matched by title.
   let match = existing ?? null
@@ -147,7 +153,7 @@ export async function GET(req: NextRequest) {
     author: found?.author ?? '',
     total_pages: found?.total_pages ?? null,
     language: found?.language ?? (chinesePublisher ? 'Chinese' : 'English'),
-    category: found?.category ?? (chinesePublisher ? 'Chinese' : 'Fiction'),
+    category: found ? toCategory(found.subjects, found.total_pages) : 'Picture Books',
     cover_url: found?.cover_url ?? null,
     source: found?.source ?? null,
   }

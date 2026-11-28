@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language } from '@/lib/types'
+import { CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, categoryOf } from '@/lib/types'
 import { Sparkles, BookOpen, Camera, Search, AlertCircle, ChevronLeft } from 'lucide-react'
 import CategoryIcon from '@/components/CategoryIcon'
 
@@ -130,8 +130,9 @@ export default function AddPhotoPage() {
       const detectedList: DetectedBook[] = identified.map((b: { title: string; author: string; category: string }) => ({
         title: b.title,
         author: b.author,
-        category: (CATEGORIES.includes(b.category as Category) ? b.category : 'Other') as Category,
-        language: 'English' as Language,
+        category: categoryOf(b.category),
+        // A Chinese title means a Chinese book; second-language books earn more points.
+        language: (/[\u4e00-\u9fff]/.test(b.title) ? 'Chinese' : 'English') as Language,
         total_pages: '' as '',
         include: !existingTitles.has(b.title.toLowerCase().trim()),
         duplicate: existingTitles.has(b.title.toLowerCase().trim()),
