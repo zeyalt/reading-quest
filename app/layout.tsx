@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { Nunito } from 'next/font/google'
+import localFont from 'next/font/local'
 import Script from 'next/script'
 import './globals.css'
 import BottomNav from '@/components/BottomNav'
@@ -12,9 +12,11 @@ import { ThemeProvider } from '@/components/ThemeContext'
 
 // One rounded face for headings and text. Weights are kept light: 500 for text,
 // 600 for labels, 700 for headings (see the @theme block in globals.css).
-const nunito = Nunito({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+// Self-hosted (app/fonts, SIL Open Font License) so builds never fetch from
+// Google Fonts, which failed intermittently and broke deploys.
+const nunito = localFont({
+  src: './fonts/nunito-latin-wght-normal.woff2',
+  weight: '400 700',
   variable: '--font-nunito',
 })
 
