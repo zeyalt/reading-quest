@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Shift the heavier utility weights down a step so the text isn't all bold. */
+@theme {
+  --font-weight-semibold: 500;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 700;
+}
+
 :root {
   --bg: #FFF8F0;
   --orange: #FF6B35;
@@ -144,7 +151,7 @@ body {
    reads as "graph-paper / sticker-book". Fixed so it doesn't scroll-jitter. */
 body {
   font-family: var(--font-nunito), 'Nunito', sans-serif;
-  font-weight: 600;
+  font-weight: 500;
   background-image: radial-gradient(
     color-mix(in srgb, var(--color-subtle) 55%, transparent) 1.5px,
     transparent 1.5px
@@ -154,7 +161,7 @@ body {
 }
 
 h1, h2, h3 {
-  font-family: var(--font-baloo), 'Baloo 2', cursive;
+  font-family: var(--font-nunito), 'Nunito', sans-serif;
   font-weight: 700;
   letter-spacing: 0.01em;
 }

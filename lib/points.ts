@@ -97,9 +97,29 @@ export function computeEarnedEvents(
   return events.filter((e) => e.amount > 0)
 }
 
-// Recompute a reader's automatic awards and insert any that are missing.
-// Returns only the rows newly inserted (so the UI can celebrate them).
-export async function syncPoints(supabase: SupabaseClient, userId: string): Promise<PointsTransaction[]> {
+// Paid streak days that now count as a later day of the run, because an earlier
+// day was logged late. Only days on/after `fromDate` (the log that changed) are
+// considered, and points are only ever raised, never taken back.
+export function findRaises(
+  events: EarnedEvent[],
+  paid: Pick<PointsTransaction, 'id' | 'ref_key' | 'amount' | 'description'>[],
+  fromDate: string,
+) {
+  const dayNo = (description: string) => Number(/^Day (\d+) streak/.exec(description)?.[1] ?? NaN)
+  const byKey = new Map(paid.map((t) => [t.ref_key, t]))
+  return events.flatMap((e) => {
+    const old = byKey.get(e.ref_key)
+    if (e.kind !== 'streak' || !old || e.ref_key.slice('streak:'.length) < fromDate) return []
+    if (!(dayNo(e.description) > dayNo(old.description)) || e.amount < old.amount) return []
+    return [{ id: old.id, amount: e.amount, description: e.description, gained: e.amount - old.amount }]
+  })
+}
+
+// Recompute a reader's automatic awards: insert any that are missing, and raise
+// later streak days after a late entry. `changedDate` is the day whose log was
+// just saved or removed. Returns what was newly earned (so the UI can celebrate
+// it); a raised day appears with only the points it gained.
+export async function syncPoints(supabase: SupabaseClient, userId: string, changedDate: string): Promise<PointsTransaction[]> {
   const [userRes, logsRes, booksRes, planRes, settingsRes] = await Promise.all([
     supabase.from('users').select('second_language').eq('id', userId).single(),
     supabase.from('reading_log').select('*').eq('user_id', userId),
@@ -121,7 +141,27 @@ export async function syncPoints(supabase: SupabaseClient, userId: string): Prom
     )
     .select()
   if (error) throw new Error(error.message)
-  return data ?? []
+  const inserted: PointsTransaction[] = data ?? []
+
+  const paid = await supabase
+    .from('points_transactions')
+    .select('id, ref_key, amount, description')
+    .eq('user_id', userId)
+    .eq('kind', 'streak')
+  if (paid.error) throw new Error(paid.error.message)
+
+  const raised: PointsTransaction[] = []
+  for (const r of findRaises(events, paid.data ?? [], changedDate)) {
+    const res = await supabase
+      .from('points_transactions')
+      .update({ amount: r.amount, description: r.description })
+      .eq('id', r.id)
+      .select()
+      .single()
+    if (res.error) throw new Error(res.error.message)
+    if (r.gained > 0) raised.push({ ...res.data, amount: r.gained })
+  }
+  return [...inserted, ...raised]
 }
 
 export async function getBalance(supabase: SupabaseClient, userId: string): Promise<number> {

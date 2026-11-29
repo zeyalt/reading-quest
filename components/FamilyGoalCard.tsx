@@ -38,14 +38,14 @@ export default function FamilyGoalCard({ index }: { index: number }) {
       className="sticker pop p-4 mb-5"
       style={{ ['--i' as string]: index, background: done ? 'var(--success-bg)' : 'var(--color-card)' }}
     >
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-2">
-          <span className="flex items-center justify-center rounded-xl" style={{ width: 30, height: 30, background: 'color-mix(in srgb, var(--candy-teal) 18%, transparent)', color: 'var(--candy-teal-ink)' }}>
+          <span className="flex items-center justify-center rounded-xl flex-shrink-0"style={{ width: 30, height: 30, background: 'color-mix(in srgb, var(--candy-teal) 18%, transparent)', color: 'var(--candy-teal-ink)' }}>
             {done ? <PartyPopper size={17} /> : <Users size={17} />}
           </span>
-          <h2 className="text-lg">Family Goal · {monthName}</h2>
+          <h2 className="text-base">Family Goal · {monthName}</h2>
         </div>
-        <span className="text-xs font-extrabold" style={{ color: 'var(--color-muted)' }}>
+        <span className="text-xs font-extrabold whitespace-nowrap" style={{ color: 'var(--color-muted)' }}>
           {goal.total} / {goal.target}
         </span>
       </div>

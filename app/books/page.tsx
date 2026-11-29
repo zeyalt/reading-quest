@@ -6,6 +6,7 @@ import { Pencil, Trash2, Plus, Check, X, Camera, BookOpen, Search, ChevronLeft, 
 import { Book, ReadingLog, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, categoryOf } from '@/lib/types'
 import { useUser } from '@/components/UserContext'
 import ProgressBar from '@/components/ProgressBar'
+import FilterDropdown from '@/components/FilterDropdown'
 import Toast from '@/components/Toast'
 import { getCurrentPage, progressPercent, todayLocal } from '@/lib/utils'
 
@@ -95,7 +96,7 @@ export default function BooksPage() {
     if (!user) return
     const [bRes, lRes] = await Promise.all([
       fetch('/api/books'),
-      fetch(`/api/reading-log?user_id=${user.id}&limit=200`),
+      fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
     ])
     setBooks(await bRes.json())
     setLogs(await lRes.json())
@@ -352,50 +353,32 @@ export default function BooksPage() {
             )}
           </div>
           <div className="flex gap-2 items-center">
-            <select
+            <FilterDropdown<Category | 'All'>
+              label="Filter by genre"
               value={genreFilter}
-              onChange={(e) => setGenreFilter(e.target.value as Category | 'All')}
-              className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
-              style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
-              aria-label="Filter by genre"
-            >
-              <option value="All">All genres</option>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select
+              onChange={setGenreFilter}
+              options={[{ value: 'All', label: 'All genres' }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]}
+            />
+            <FilterDropdown<Language | 'All'>
+              label="Filter by language"
               value={langFilter}
-              onChange={(e) => setLangFilter(e.target.value as Language | 'All')}
-              className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
-              style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
-              aria-label="Filter by language"
-            >
-              <option value="All">All languages</option>
-              {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
-            </select>
+              onChange={setLangFilter}
+              options={[{ value: 'All', label: 'All languages' }, ...LANGUAGES.map((l) => ({ value: l, label: l }))]}
+            />
           </div>
           <div className="flex gap-2 items-center mt-2">
-            <select
+            <FilterDropdown<PagesBucket>
+              label="Filter by total pages"
               value={pagesFilter}
-              onChange={(e) => setPagesFilter(e.target.value as PagesBucket)}
-              className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
-              style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
-              aria-label="Filter by total pages"
-            >
-              {PAGES_BUCKETS.map((b) => (
-                <option key={b} value={b}>{b === 'Any' ? 'Any length' : `${b} pages`}</option>
-              ))}
-            </select>
-            <select
+              onChange={setPagesFilter}
+              options={PAGES_BUCKETS.map((b) => ({ value: b, label: b === 'Any' ? 'Any length' : `${b} pages` }))}
+            />
+            <FilterDropdown<SortKey>
+              label="Sort books"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortKey)}
-              className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
-              style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
-              aria-label="Sort books"
-            >
-              {SORT_KEYS.map((k) => (
-                <option key={k} value={k}>Sort: {SORT_LABELS[k]}</option>
-              ))}
-            </select>
+              onChange={setSortBy}
+              options={SORT_KEYS.map((k) => ({ value: k, label: SORT_LABELS[k] }))}
+            />
           </div>
           {filtersActive && (
             <div className="flex items-center justify-between mt-2 px-1">
@@ -520,7 +503,7 @@ export default function BooksPage() {
                         value={editPage}
                         onChange={(e) => setEditPage(e.target.value)}
                         max={book.total_pages}
-                        className="w-16 px-2 py-1 rounded-lg border text-sm font-mono focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent"
+                        className="w-16 px-2 py-1 rounded-lg border text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent"
                         style={{ color: 'var(--color-text)', borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}
                         autoFocus
                       />
@@ -528,7 +511,7 @@ export default function BooksPage() {
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 mt-2">
-                      <span className="text-xs font-mono font-bold flex-shrink-0" style={{ color: 'var(--color-text)' }}>
+                      <span className="text-xs tabular-nums font-bold flex-shrink-0" style={{ color: 'var(--color-text)' }}>
                         {cp}<span className="font-normal" style={{ color: 'var(--color-muted)' }}> / {book.total_pages}</span>
                       </span>
                       <div className="flex-1">

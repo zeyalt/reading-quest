@@ -9,9 +9,10 @@ import type { PointsTransaction } from '@/lib/types'
 async function awardPoints(
   supabase: ReturnType<typeof createServiceClient>,
   userId: string,
+  changedDate: string,
 ): Promise<PointsTransaction[]> {
   try {
-    return await syncPoints(supabase, userId)
+    return await syncPoints(supabase, userId, changedDate)
   } catch (e) {
     console.error('syncPoints failed:', e)
     return []
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest) {
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  const awarded = await awardPoints(supabase, user_id)
+  const awarded = await awardPoints(supabase, user_id, logDate)
   return NextResponse.json({ ...data, awarded }, { status: 201 })
 }
 
@@ -90,6 +91,6 @@ export async function DELETE(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   // Removing an entry raises the next day's page delta for that book, which can
   // turn it into a qualifying streak day — so sync here too.
-  const awarded = await awardPoints(supabase, user_id)
+  const awarded = await awardPoints(supabase, user_id, date)
   return NextResponse.json({ success: true, awarded })
 }

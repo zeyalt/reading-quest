@@ -60,7 +60,7 @@ function DiaryContent() {
     if (!user) return
     const [bRes, lRes, pRes] = await Promise.all([
       fetch('/api/books'),
-      fetch(`/api/reading-log?user_id=${user.id}&limit=500`),
+      fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
       fetch(`/api/reading-plan?user_id=${user.id}`),
     ])
     setBooks(await bRes.json())

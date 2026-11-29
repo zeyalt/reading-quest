@@ -225,7 +225,7 @@ export default function UsersPage() {
                       <div className="flex-1 min-w-0">
                         <div
                           className="text-xl font-bold"
-                          style={{ fontFamily: 'var(--font-baloo), cursive', color: u.avatar_color }}
+                          style={{ fontWeight: 700, color: u.avatar_color }}
                         >
                           {u.name}
                         </div>
@@ -339,7 +339,7 @@ export default function UsersPage() {
                 </div>
                 <span
                   className="text-lg font-bold"
-                  style={{ fontFamily: 'var(--font-baloo), cursive', color }}
+                  style={{ fontWeight: 700, color }}
                 >
                   {name || 'Preview'}
                 </span>

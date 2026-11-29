@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Gift, History, Star, Flame, BookCheck, Sparkles, ShoppingBag, Lightbulb, HelpCircle, X } from 'lucide-react'
+import { Gift, History, Star, Flame, BookCheck, Sparkles, ShoppingBag, Lightbulb, HelpCircle, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { FamilySettings, PointsKind, PointsTransaction, Reward, User } from '@/lib/types'
 import { useUser } from '@/components/UserContext'
 import PinPad from '@/components/PinPad'
@@ -13,6 +13,8 @@ const KIND_STYLE: Record<PointsKind, { Icon: typeof Star; c: string; ink: string
   redeem: { Icon: ShoppingBag, c: 'var(--candy-rose)',   ink: 'var(--candy-rose-ink)' },
   adjust: { Icon: Sparkles,    c: 'var(--candy-grape)',  ink: 'var(--candy-grape-ink)' },
 }
+
+const HISTORY_PAGE = 20
 
 export default function RewardsPage() {
   const { user } = useUser()
@@ -26,6 +28,11 @@ export default function RewardsPage() {
   const [showHelp, setShowHelp] = useState(false)
   const [rules, setRules] = useState<FamilySettings | null>(null)
   const [langs, setLangs] = useState<Pick<User, 'main_language' | 'second_language'> | null>(null)
+
+  const [historyPage, setHistoryPage] = useState(1)
+  // Clamped so switching reader can't strand you on a page that doesn't exist.
+  const pages = Math.max(1, Math.ceil(history.length / HISTORY_PAGE))
+  const page = Math.min(historyPage, pages)
 
   const load = useCallback(async () => {
     if (!user) return
@@ -89,7 +96,7 @@ export default function RewardsPage() {
           <p className="text-xs font-extrabold uppercase tracking-wide">
             {user.avatar_emoji} {user.name}&apos;s points
           </p>
-          <p className="flex items-center gap-2 text-5xl leading-none mt-1" style={{ fontFamily: 'var(--font-baloo), cursive' }}>
+          <p className="flex items-center gap-2 text-5xl leading-none mt-1" style={{ fontWeight: 700 }}>
             {balance}
             <Star size={34} color="#1A1A1A" fill="rgba(255,255,255,0.6)" strokeWidth={2.2} aria-hidden />
           </p>
@@ -120,7 +127,7 @@ export default function RewardsPage() {
             No rewards yet — ask a parent to add some in Settings.
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-2">
             {rewards.map((r) => {
               const affordable = balance >= r.cost
               return (
@@ -128,24 +135,30 @@ export default function RewardsPage() {
                   key={r.id}
                   onClick={() => affordable && setRedeeming(r)}
                   disabled={!affordable || busy}
-                  className="sticker-sm sticker-press p-3 flex flex-col items-center text-center gap-1 disabled:cursor-not-allowed"
+                  className="sticker-sm sticker-press px-1.5 py-2 flex flex-col items-center text-center gap-1 disabled:cursor-not-allowed"
                   style={{
                     background: affordable ? 'color-mix(in srgb, var(--candy-sun) 14%, var(--color-card))' : 'var(--color-surface)',
                     opacity: affordable ? 1 : 0.7,
                   }}
+                  aria-label={`${r.name}, ${r.cost} points, ${affordable ? 'tap to redeem' : `${r.cost - balance} more to go`}`}
                 >
-                  <span className="text-3xl leading-none">{r.emoji}</span>
-                  <span className="text-sm font-extrabold leading-tight">{r.name}</span>
-                  <span className="flex items-center gap-1 text-xs font-extrabold" style={{ color: 'var(--candy-sun-ink)' }}>
-                    <Star size={12} fill="currentColor" /> {r.cost}
+                  <span className="text-2xl leading-none">{r.emoji}</span>
+                  <span className="text-xs font-extrabold leading-tight">{r.name}</span>
+                  <span className="mt-auto flex items-center gap-1 text-xs font-extrabold" style={{ color: 'var(--candy-sun-ink)' }}>
+                    <Star size={11} fill="currentColor" /> {r.cost}
                   </span>
-                  <span className="text-xs font-bold" style={{ color: 'var(--color-muted)' }}>
-                    {affordable ? 'Tap to redeem' : `${r.cost - balance} more to go`}
-                  </span>
+                  {!affordable && (
+                    <span className="text-[10px] font-bold leading-tight" style={{ color: 'var(--color-muted)' }}>
+                      {r.cost - balance} more
+                    </span>
+                  )}
                 </button>
               )
             })}
           </div>
+        )}
+        {rewards.some((r) => balance >= r.cost) && (
+          <p className="text-[11px] text-center mt-2" style={{ color: 'var(--color-muted)' }}>Tap a reward to redeem it.</p>
         )}
       </section>
 
@@ -155,7 +168,7 @@ export default function RewardsPage() {
           <span className="flex items-center justify-center rounded-xl" style={{ width: 30, height: 30, background: 'color-mix(in srgb, var(--candy-sky) 18%, transparent)', color: 'var(--candy-sky-ink)' }}>
             <History size={17} />
           </span>
-          <h2 className="text-lg">History</h2>
+          <h2 className="text-lg">Points History</h2>
         </div>
         {history.length === 0 ? (
           <p className="text-sm" style={{ color: 'var(--color-muted)' }}>
@@ -163,7 +176,7 @@ export default function RewardsPage() {
           </p>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {history.map((t) => {
+            {history.slice((page - 1) * HISTORY_PAGE, page * HISTORY_PAGE).map((t) => {
               const k = KIND_STYLE[t.kind]
               return (
                 <div key={t.id} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2" style={{ background: 'var(--color-bg)' }}>
@@ -182,6 +195,27 @@ export default function RewardsPage() {
                 </div>
               )
             })}
+          </div>
+        )}
+        {pages > 1 && (
+          <div className="flex items-center justify-between mt-3">
+            <button
+              onClick={() => setHistoryPage(page - 1)}
+              disabled={page === 1}
+              className="sticker-sm sticker-press flex items-center gap-1 px-3 text-sm font-extrabold disabled:opacity-40"
+              style={{ minHeight: 44, background: 'var(--color-card)' }}
+            >
+              <ChevronLeft size={15} /> Newer
+            </button>
+            <span className="text-xs font-bold" style={{ color: 'var(--color-muted)' }}>Page {page} of {pages}</span>
+            <button
+              onClick={() => setHistoryPage(page + 1)}
+              disabled={page === pages}
+              className="sticker-sm sticker-press flex items-center gap-1 px-3 text-sm font-extrabold disabled:opacity-40"
+              style={{ minHeight: 44, background: 'var(--color-card)' }}
+            >
+              Older <ChevronRight size={15} />
+            </button>
           </div>
         )}
       </section>

@@ -49,7 +49,7 @@ export default function TopBar() {
           >
             <BookOpen size={17} />
           </span>
-          <span className="text-lg" style={{ fontFamily: 'var(--font-baloo), cursive' }}>ReadingQuest</span>
+          <span className="text-lg" style={{ fontWeight: 700 }}>ReadingQuest</span>
         </Link>
 
         {/* Right control group */}

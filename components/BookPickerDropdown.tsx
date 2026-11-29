@@ -164,7 +164,7 @@ export default function BookPickerDropdown({
             </div>
           </div>
           {visible.length === 0 && (
-            <p style={{ padding: '14px 10px', fontSize: 13, fontWeight: 700, color: 'var(--color-muted)', textAlign: 'center' }}>
+            <p style={{ padding: '14px 10px', fontSize: 13, fontWeight: 600, color: 'var(--color-muted)', textAlign: 'center' }}>
               No books match “{query.trim()}”.
             </p>
           )}
@@ -194,7 +194,7 @@ export default function BookPickerDropdown({
                   <div
                     style={{
                       fontSize: 14,
-                      fontWeight: 700,
+                      fontWeight: 500,
                       color: 'var(--color-text)',
                       lineHeight: 1.3,
                       flex: 1,
@@ -207,7 +207,7 @@ export default function BookPickerDropdown({
                     <div
                       style={{
                         fontSize: 10,
-                        fontWeight: 700,
+                        fontWeight: 600,
                         color: 'var(--color-muted)',
                         textTransform: 'uppercase',
                         letterSpacing: '0.5px',

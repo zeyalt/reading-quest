@@ -157,7 +157,7 @@ export default function PinPad({ title, subtitle, onSuccess, onClose }: Props) {
                     key={i}
                     onClick={() => press(k)}
                     className="sticker-sm sticker-press h-12 flex items-center justify-center text-xl font-extrabold"
-                    style={{ background: 'var(--color-bg)', fontFamily: 'var(--font-baloo), cursive' }}
+                    style={{ background: 'var(--color-bg)', fontWeight: 700 }}
                     aria-label={k === 'del' ? 'Delete digit' : k}
                   >
                     {k === 'del' ? <Delete size={18} /> : k}

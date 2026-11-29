@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { Nunito, Baloo_2 } from 'next/font/google'
+import { Nunito } from 'next/font/google'
 import Script from 'next/script'
 import './globals.css'
 import BottomNav from '@/components/BottomNav'
@@ -10,18 +10,12 @@ import UserGuard from '@/components/UserGuard'
 import TopBar from '@/components/TopBar'
 import { ThemeProvider } from '@/components/ThemeContext'
 
+// One rounded face for headings and text. Weights are kept light: 500 for text,
+// 600 for labels, 700 for headings (see the @theme block in globals.css).
 const nunito = Nunito({
   subsets: ['latin'],
-  weight: ['600', '700', '800'],
+  weight: ['400', '500', '600', '700'],
   variable: '--font-nunito',
-})
-
-// Chunky rounded display face for the "Quest Arcade" look — characterful and
-// game-like where Fredoka was softer/thinner.
-const baloo = Baloo_2({
-  subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
-  variable: '--font-baloo',
 })
 
 export const metadata: Metadata = {
@@ -45,7 +39,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${nunito.variable} ${baloo.variable}`} suppressHydrationWarning>
+    <html lang="en" className={nunito.variable} suppressHydrationWarning>
       <head>
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
       </head>

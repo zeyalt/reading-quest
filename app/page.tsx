@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Book, ReadingLog, ReadingPlan, Language, LANGUAGE_FLAGS, DAY_NAMES } from '@/lib/types'
+import { Book, ReadingLog, ReadingPlan, Language, LANGUAGE_FLAGS, DAY_NAMES, PointsTransaction } from '@/lib/types'
 import {
   todayLocal,
   todayDayOfWeek,
@@ -16,6 +16,8 @@ import StreakBadge from '@/components/StreakBadge'
 import WeekChart from '@/components/WeekChart'
 import CategoryIcon from '@/components/CategoryIcon'
 import FamilyGoalCard from '@/components/FamilyGoalCard'
+import PointsCard from '@/components/PointsCard'
+import InProgressCard from '@/components/InProgressCard'
 import { Trophy, Flag, Star, BarChart2, Flame, ChevronRight, ChevronLeft } from 'lucide-react'
 
 export default function Dashboard() {
@@ -26,6 +28,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [calMonthOffset, setCalMonthOffset] = useState(0)
   const [points, setPoints] = useState<number | null>(null)
+  const [transactions, setTransactions] = useState<PointsTransaction[]>([])
 
   const today = todayLocal()
   const todayDow = todayDayOfWeek()
@@ -34,14 +37,18 @@ export default function Dashboard() {
     if (!user) return
     const [bRes, lRes, pRes, ptsRes] = await Promise.all([
       fetch('/api/books'),
-      fetch(`/api/reading-log?user_id=${user.id}&limit=500`),
+      fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
       fetch(`/api/reading-plan?user_id=${user.id}`),
       fetch(`/api/points?user_id=${user.id}`),
     ])
     setBooks(await bRes.json())
     setLogs(await lRes.json())
     setPlan(await pRes.json())
-    if (ptsRes.ok) setPoints((await ptsRes.json()).balance)
+    if (ptsRes.ok) {
+      const pts = await ptsRes.json()
+      setPoints(pts.balance)
+      setTransactions(pts.transactions)
+    }
     setLoading(false)
   }, [user])
 
@@ -219,6 +226,8 @@ export default function Dashboard() {
         </Link>
       )}
 
+      {points !== null && <PointsCard balance={points} transactions={transactions} index={2} />}
+
       <FamilyGoalCard index={2} />
 
       {/* Stats triplet — each a coloured sticker tile */}
@@ -236,11 +245,13 @@ export default function Dashboard() {
               background: `color-mix(in srgb, ${stat.c} 16%, var(--color-card))`,
             }}
           >
-            <div className="text-2xl font-extrabold leading-none" style={{ color: stat.ink, fontFamily: 'var(--font-baloo), cursive' }}>{stat.value}</div>
+            <div className="text-2xl font-extrabold leading-none" style={{ color: stat.ink, fontWeight: 700 }}>{stat.value}</div>
             <div className="text-[11px] font-extrabold mt-1" style={{ color: 'var(--color-muted)' }}>{stat.label}</div>
           </div>
         ))}
       </div>
+
+      <InProgressCard books={books} logs={logs} today={today} index={5} />
 
       {/* Past 7 days — chart summary + tappable detail rows */}
       <div
