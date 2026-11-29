@@ -2,18 +2,12 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Book, ReadingLog, ReadingPlan, DAY_NAMES, LANGUAGE_FLAGS, Language } from '@/lib/types'
+import { Book, ReadingLog } from '@/lib/types'
 import { todayLocal, getPagesReadOnDate } from '@/lib/utils'
 import { useUser } from '@/components/UserContext'
 import DateLogPanel from '@/components/DateLogPanel'
 import CategoryIcon from '@/components/CategoryIcon'
 import { ChevronLeft, ChevronRight, BookOpen } from 'lucide-react'
-
-// Convert JS Date.getUTCDay() (0=Sun..6=Sat) to the app's 0=Mon..6=Sun.
-function appDow(date: Date): number {
-  const j = date.getUTCDay()
-  return j === 0 ? 6 : j - 1
-}
 
 function shiftDate(dateStr: string, deltaDays: number): string {
   const d = new Date(dateStr + 'T00:00:00Z')
@@ -53,19 +47,16 @@ function DiaryContent() {
 
   const [books, setBooks] = useState<Book[]>([])
   const [logs, setLogs] = useState<ReadingLog[]>([])
-  const [plan, setPlan] = useState<ReadingPlan[]>([])
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
     if (!user) return
-    const [bRes, lRes, pRes] = await Promise.all([
+    const [bRes, lRes] = await Promise.all([
       fetch('/api/books'),
       fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
-      fetch(`/api/reading-plan?user_id=${user.id}`),
     ])
     setBooks(await bRes.json())
     setLogs(await lRes.json())
-    setPlan(await pRes.json())
     setLoading(false)
   }, [user])
 
@@ -85,25 +76,12 @@ function DiaryContent() {
   const isFuture = activeDate > today
 
   const dateObj = useMemo(() => new Date(activeDate + 'T00:00:00Z'), [activeDate])
-  const dow = appDow(dateObj)
-  const planRow = plan.find((p) => p.day_of_week === dow)
-  const target = planRow?.language
-    ? { language: planRow.language as Language, pages: planRow.target_pages }
-    : null
-
   const niceDate = dateObj.toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     timeZone: 'UTC',
   })
-
-  // Pages read on this date across all books (for hit-target indicator)
-  const totalDelta = books.reduce(
-    (sum, b) => sum + getPagesReadOnDate(b.id, activeDate, logs),
-    0,
-  )
-  const hitTarget = !!target && totalDelta >= target.pages
 
   if (!user || loading) return <DiaryLoading />
   const accent = user.avatar_color
@@ -190,26 +168,6 @@ function DiaryContent() {
       {/* Nice date heading */}
       <h2 className="text-lg mb-2 px-1">{niceDate}</h2>
 
-      {/* Target line */}
-      {target && (
-        <div
-          className="sticker-sm pop p-3 mb-3 flex items-center gap-2 font-extrabold text-sm"
-          style={{
-            ['--i' as string]: 1,
-            background: hitTarget ? 'var(--success-bg)' : 'color-mix(in srgb, var(--candy-orange) 12%, var(--color-card))',
-            color: hitTarget ? 'var(--success-fg)' : 'var(--candy-orange-ink)',
-          }}
-        >
-          <span className="text-base">{LANGUAGE_FLAGS[target.language]}</span>
-          <span className="flex-1">
-            Target: {target.pages} pages of {target.language}
-          </span>
-          <span className="px-2 py-0.5 rounded-full" style={{ background: hitTarget ? 'color-mix(in srgb, var(--candy-teal) 22%, transparent)' : 'color-mix(in srgb, var(--candy-orange) 18%, transparent)' }}>
-            {totalDelta} / {target.pages}{hitTarget ? ' ✓' : ''}
-          </span>
-        </div>
-      )}
-
       {/* Log content */}
       <div
         className="sticker pop p-4"
@@ -235,7 +193,7 @@ function DiaryContent() {
   )
 }
 
-// Future days are read-only — show the target only, no log UI.
+// Future days are read-only: no log UI.
 // (We don't want to nudge anyone to "pre-log" a book.)
 function FutureDayPreview({ books, logs, date }: { books: Book[]; logs: ReadingLog[]; date: string }) {
   // If there happen to be future logs (e.g., user typed wrong date), still
@@ -246,7 +204,7 @@ function FutureDayPreview({ books, logs, date }: { books: Book[]; logs: ReadingL
   if (items.length === 0) {
     return (
       <p className="text-sm" style={{ color: 'var(--color-muted)' }}>
-        This day is in the future. The target is shown above; you can log once it&apos;s today.
+        This day is in the future. You can log once it&apos;s today.
       </p>
     )
   }

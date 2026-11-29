@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Book, ReadingLog, ReadingPlan, Language, LANGUAGE_FLAGS, DAY_NAMES, PointsTransaction } from '@/lib/types'
+import { Book, ReadingLog, DAY_NAMES, PointsTransaction } from '@/lib/types'
 import {
   todayLocal,
-  todayDayOfWeek,
   getPagesReadOnDate,
   getReadingDates,
   getStreak,
@@ -18,32 +17,28 @@ import CategoryIcon from '@/components/CategoryIcon'
 import FamilyGoalCard from '@/components/FamilyGoalCard'
 import PointsCard from '@/components/PointsCard'
 import InProgressCard from '@/components/InProgressCard'
-import { Trophy, Flag, Star, BarChart2, Flame, ChevronRight, ChevronLeft } from 'lucide-react'
+import { Trophy, Star, BarChart2, Flame, ChevronRight, ChevronLeft } from 'lucide-react'
 
 export default function Dashboard() {
   const { user } = useUser()
   const [books, setBooks] = useState<Book[]>([])
   const [logs, setLogs] = useState<ReadingLog[]>([])
-  const [plan, setPlan] = useState<ReadingPlan[]>([])
   const [loading, setLoading] = useState(true)
   const [calMonthOffset, setCalMonthOffset] = useState(0)
   const [points, setPoints] = useState<number | null>(null)
   const [transactions, setTransactions] = useState<PointsTransaction[]>([])
 
   const today = todayLocal()
-  const todayDow = todayDayOfWeek()
 
   const load = useCallback(async () => {
     if (!user) return
-    const [bRes, lRes, pRes, ptsRes] = await Promise.all([
+    const [bRes, lRes, ptsRes] = await Promise.all([
       fetch('/api/books'),
       fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
-      fetch(`/api/reading-plan?user_id=${user.id}`),
       fetch(`/api/points?user_id=${user.id}`),
     ])
     setBooks(await bRes.json())
     setLogs(await lRes.json())
-    setPlan(await pRes.json())
     if (ptsRes.ok) {
       const pts = await ptsRes.json()
       setPoints(pts.balance)
@@ -55,11 +50,6 @@ export default function Dashboard() {
   useEffect(() => { load() }, [load])
 
   // ----------------------------- Derived data ---------------------------
-  const todayPlan = plan.find((p) => p.day_of_week === todayDow)
-  const todayTarget = todayPlan?.language
-    ? { language: todayPlan.language as Language, pages: todayPlan.target_pages }
-    : null
-
   const streak = getStreak(logs)
   const booksCompleted = books.filter((b) => isComplete(b, logs)).length
 
@@ -74,30 +64,16 @@ export default function Dashboard() {
     return total
   }, [books, logs])
 
-  const todayPagesTotal = useMemo(
-    () => books.reduce((sum, book) => sum + getPagesReadOnDate(book.id, today, logs), 0),
-    [books, logs, today],
-  )
-  const hitTodayTarget = !!todayTarget && todayPagesTotal >= todayTarget.pages
-
-
   // Past 7 days: a rolling 7-day window ending today (index 0 = today, then
-  // back 6 days). Each entry tells the diary widget the target and what was logged.
+  // back 6 days). Each entry tells the diary widget what was logged.
   const past7 = useMemo(() => {
     const t = new Date(today + 'T00:00:00Z')
-    const planByDow = new Map<number, ReadingPlan>()
-    for (const p of plan) planByDow.set(p.day_of_week, p)
-
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(t)
       d.setUTCDate(t.getUTCDate() - i) // 0 (today), -1, ..., -6
       const dateStr = d.toISOString().split('T')[0]
       const jsDay = d.getUTCDay()
       const dow = jsDay === 0 ? 6 : jsDay - 1
-      const planRow = planByDow.get(dow)
-      const target = planRow?.language
-        ? { language: planRow.language as Language, pages: planRow.target_pages }
-        : null
       const items = books
         .map((b) => ({ book: b, delta: getPagesReadOnDate(b.id, dateStr, logs) }))
         .filter((x) => x.delta > 0)
@@ -106,13 +82,11 @@ export default function Dashboard() {
         date: dateStr,
         dayLabel: DAY_NAMES[dow],
         dayOfMonth: d.getUTCDate(),
-        target,
         items,
         totalDelta,
-        hit: !!target && totalDelta >= target.pages,
       }
     })
-  }, [today, plan, books, logs])
+  }, [today, books, logs])
 
   // Streak calendar: every day in the calendar month (with navigation via calMonthOffset)
   const calendar = useMemo(() => {
@@ -194,38 +168,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Today snapshot — tap to jump into Diary */}
-      {todayTarget && (
-        <Link
-          href="/diary"
-          className="sticker sticker-press pop block p-3.5 mb-5"
-          style={{
-            ['--i' as string]: 1,
-            background: hitTodayTarget ? 'var(--success-bg)' : 'var(--color-card)',
-          }}
-        >
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[11px] font-extrabold uppercase tracking-wide" style={{ color: 'var(--color-muted)' }}>Today&apos;s Quest</span>
-            <ChevronRight size={15} color="var(--color-muted)" />
-          </div>
-          <div className="flex items-center gap-2">
-            <Flag size={17} style={{ color: hitTodayTarget ? 'var(--candy-teal)' : 'var(--candy-orange)' }} />
-            <span className="text-sm font-bold flex-1">
-              {LANGUAGE_FLAGS[todayTarget.language]} {todayTarget.pages} pages of {todayTarget.language}
-            </span>
-            <span
-              className="text-sm font-extrabold px-2 py-0.5 rounded-full"
-              style={{
-                color: hitTodayTarget ? 'var(--candy-teal-ink)' : 'var(--candy-orange-ink)',
-                background: hitTodayTarget ? 'color-mix(in srgb, var(--candy-teal) 22%, transparent)' : 'color-mix(in srgb, var(--candy-orange) 18%, transparent)',
-              }}
-            >
-              {todayPagesTotal} / {todayTarget.pages}{hitTodayTarget ? ' ✓' : ''}
-            </span>
-          </div>
-        </Link>
-      )}
-
       {points !== null && <PointsCard balance={points} transactions={transactions} index={2} />}
 
       <FamilyGoalCard index={2} />
@@ -285,26 +227,26 @@ export default function Dashboard() {
               href={`/diary?d=${day.date}`}
               className="pressable rounded-xl px-2.5 py-2 flex items-center gap-2.5"
               style={{
-                background: day.hit ? 'var(--success-bg)' : 'var(--color-bg)',
-                border: day.hit ? '2px solid color-mix(in srgb, var(--candy-teal) 35%, transparent)' : '2px solid var(--color-surface)',
+                background: 'var(--color-bg)',
+                border: '2px solid var(--color-surface)',
               }}
             >
               {/* Calendar-tile badge: day name on top, day-of-month underneath. */}
               <div
                 className="rounded-lg flex flex-col items-center justify-center flex-shrink-0"
-                style={{ background: day.hit ? 'var(--candy-teal)' : 'var(--color-surface)', color: day.hit ? '#fff' : undefined, width: 38, height: 40 }}
+                style={{ background: day.totalDelta > 0 ? 'var(--candy-teal)' : 'var(--color-surface)', width: 38, height: 40 }}
               >
-                <span className="text-[9px] font-bold leading-none uppercase" style={{ color: day.hit ? 'rgba(255,255,255,0.85)' : 'var(--color-muted)' }}>
+                <span className="text-[9px] font-bold leading-none uppercase" style={{ color: day.totalDelta > 0 ? 'rgba(255,255,255,0.85)' : 'var(--color-muted)' }}>
                   {day.dayLabel}
                 </span>
-                <span className="text-base font-extrabold leading-tight" style={{ color: day.hit ? '#fff' : 'var(--color-text)' }}>
+                <span className="text-base font-extrabold leading-tight" style={{ color: day.totalDelta > 0 ? '#fff' : 'var(--color-text)' }}>
                   {day.dayOfMonth}
                 </span>
               </div>
               <div className="flex-1 min-w-0">
                 {day.items.length === 0 ? (
                   <p className="text-xs" style={{ color: 'var(--color-muted)' }}>
-                    {day.target ? 'No reading logged' : 'Rest day'}
+                    No reading logged
                   </p>
                 ) : (
                   <div className="flex flex-col gap-1">
@@ -323,12 +265,11 @@ export default function Dashboard() {
                   </div>
                 )}
               </div>
-              <span
-                className="text-[11px] font-bold flex-shrink-0"
-                style={{ color: day.hit ? '#00C9A7' : day.target ? 'var(--color-muted)' : 'var(--color-subtle)' }}
-              >
-                {day.target ? `${day.totalDelta}/${day.target.pages}${day.hit ? ' ✓' : ''}` : '—'}
-              </span>
+              {day.totalDelta > 0 && (
+                <span className="text-[11px] font-bold flex-shrink-0 tabular-nums" style={{ color: 'var(--candy-teal-ink)' }}>
+                  {day.totalDelta} pg
+                </span>
+              )}
               <ChevronRight size={12} color="var(--color-subtle)" />
             </Link>
           ))}

@@ -23,7 +23,6 @@ export async function PUT(req: NextRequest) {
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if ('streak_cap' in body) patch.streak_cap = intOrNull(body.streak_cap)
-  if ('streak_requires_target' in body) patch.streak_requires_target = !!body.streak_requires_target
   if ('book_points_main' in body) patch.book_points_main = intOrNull(body.book_points_main) ?? 0
   if ('book_points_second' in body) patch.book_points_second = intOrNull(body.book_points_second) ?? 0
   if ('family_goal_pages' in body) patch.family_goal_pages = intOrNull(body.family_goal_pages)

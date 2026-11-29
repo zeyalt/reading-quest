@@ -30,20 +30,11 @@ export interface ReadingLog {
   logged_at: string
 }
 
-export interface ReadingPlan {
-  user_id: string
-  day_of_week: number // 0=Mon ... 6=Sun
-  language: Language | null
-  target_pages: number
-  updated_at: string
-}
-
 // Parent-controlled config. `pin_hash` never leaves the server; clients get
 // `has_pin` instead.
 export interface FamilySettings {
   has_pin: boolean
   streak_cap: number | null
-  streak_requires_target: boolean
   book_points_main: number
   book_points_second: number
   family_goal_pages: number

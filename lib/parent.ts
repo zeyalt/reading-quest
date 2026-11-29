@@ -34,7 +34,6 @@ export function toPublicSettings(row: Awaited<ReturnType<typeof getSettingsRow>>
   return {
     has_pin: !!row.pin_hash,
     streak_cap: row.streak_cap,
-    streak_requires_target: row.streak_requires_target,
     book_points_main: row.book_points_main,
     book_points_second: row.book_points_second,
     family_goal_pages: row.family_goal_pages,

@@ -12,8 +12,8 @@
 //
 // CACHE_NAME is bumped on every deploy that changes runtime behaviour so the
 // activate handler can clear stale precaches.
-const CACHE_NAME = 'reading-quest-v4'
-const SHELL = ['/', '/diary', '/diary/plan', '/books', '/manifest.json']
+const CACHE_NAME = 'reading-quest-v5'
+const SHELL = ['/', '/diary', '/books', '/manifest.json']
 
 self.addEventListener('install', (e) => {
   e.waitUntil(

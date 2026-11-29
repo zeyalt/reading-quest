@@ -254,7 +254,7 @@ function HowToEarnDialog({ rules, langs, onClose }: {
       detail: [
         'Day 1 of your streak = 1 point, day 2 = 2, day 3 = 3, and so on.',
         rules.streak_cap ? `Tops out at ${rules.streak_cap} points a day.` : null,
-        rules.streak_requires_target ? 'A day counts when you hit your daily page target.' : 'Any reading counts.',
+        'Any reading counts.',
         'Miss a day and it starts again at 1.',
       ].filter(Boolean).join(' '),
     },

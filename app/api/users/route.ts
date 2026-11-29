@@ -23,15 +23,6 @@ export async function POST(req: NextRequest) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  // Create 7 blank schedule rows for this user
-  const scheduleRows = Array.from({ length: 7 }, (_, i) => ({
-    user_id: user.id,
-    day_of_week: i,
-    book_id: null,
-    target_pages: 15,
-  }))
-  await supabase.from('schedule').insert(scheduleRows)
-
   return NextResponse.json(user, { status: 201 })
 }
 

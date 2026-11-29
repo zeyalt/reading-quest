@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Book, FamilySettings, PointsKind, PointsTransaction, ReadingLog, ReadingPlan, User } from './types'
+import type { Book, FamilySettings, PointsKind, PointsTransaction, ReadingLog, User } from './types'
 import { pagesByDate } from './utils'
 
 export interface EarnedEvent {
@@ -11,18 +11,13 @@ export interface EarnedEvent {
 
 type Rules = Pick<
   FamilySettings,
-  'streak_cap' | 'streak_requires_target' | 'book_points_main' | 'book_points_second' | 'points_start_date'
+  'streak_cap' | 'book_points_main' | 'book_points_second' | 'points_start_date'
 >
 
 function nextDay(date: string): string {
   const d = new Date(date + 'T00:00:00Z')
   d.setUTCDate(d.getUTCDate() + 1)
   return d.toISOString().slice(0, 10)
-}
-
-function dayOfWeek(date: string): number {
-  const js = new Date(date + 'T00:00:00Z').getUTCDay()
-  return js === 0 ? 6 : js - 1 // 0=Mon … 6=Sun
 }
 
 function shortDate(date: string): string {
@@ -34,9 +29,7 @@ function shortDate(date: string): string {
 // re-running never double-pays.
 //
 // Streak: day n of an unbroken run earns n points (capped at streak_cap if
-// set). A day counts when pages moved forward; if streak_requires_target is on,
-// it must also meet that weekday's plan target (days without a planned
-// language need only some reading). Runs that started before
+// set). A day counts when pages moved forward. Runs that started before
 // points_start_date keep their length, but only days on/after it pay out.
 //
 // Book: finishing a book pays book_points_second if it is in the reader's
@@ -44,7 +37,6 @@ function shortDate(date: string): string {
 export function computeEarnedEvents(
   logs: ReadingLog[],
   books: Book[],
-  plan: ReadingPlan[],
   user: Pick<User, 'second_language'>,
   rules: Rules,
 ): EarnedEvent[] {
@@ -52,15 +44,9 @@ export function computeEarnedEvents(
   const start = rules.points_start_date
 
   // ---- Streaks
-  const planByDow = new Map(plan.map((p) => [p.day_of_week, p]))
   const pages = pagesByDate(logs)
   const qualifying = [...pages.entries()]
-    .filter(([date, n]) => {
-      if (n <= 0) return false
-      if (!rules.streak_requires_target) return true
-      const p = planByDow.get(dayOfWeek(date))
-      return !p?.language || n >= p.target_pages
-    })
+    .filter(([, n]) => n > 0)
     .map(([date]) => date)
     .sort()
 
@@ -120,17 +106,16 @@ export function findRaises(
 // just saved or removed. Returns what was newly earned (so the UI can celebrate
 // it); a raised day appears with only the points it gained.
 export async function syncPoints(supabase: SupabaseClient, userId: string, changedDate: string): Promise<PointsTransaction[]> {
-  const [userRes, logsRes, booksRes, planRes, settingsRes] = await Promise.all([
+  const [userRes, logsRes, booksRes, settingsRes] = await Promise.all([
     supabase.from('users').select('second_language').eq('id', userId).single(),
     supabase.from('reading_log').select('*').eq('user_id', userId),
     supabase.from('books').select('*'),
-    supabase.from('reading_plan').select('*').eq('user_id', userId),
     supabase.from('family_settings').select('*').eq('id', 1).single(),
   ])
-  const err = userRes.error ?? logsRes.error ?? booksRes.error ?? planRes.error ?? settingsRes.error
+  const err = userRes.error ?? logsRes.error ?? booksRes.error ?? settingsRes.error
   if (err) throw new Error(err.message)
 
-  const events = computeEarnedEvents(logsRes.data ?? [], booksRes.data ?? [], planRes.data ?? [], userRes.data ?? { second_language: null }, settingsRes.data)
+  const events = computeEarnedEvents(logsRes.data ?? [], booksRes.data ?? [], userRes.data ?? { second_language: null }, settingsRes.data)
   if (events.length === 0) return []
 
   const { data, error } = await supabase

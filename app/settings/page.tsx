@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useUser } from '@/components/UserContext'
 import { AVATAR_COLORS, AVATAR_OPTIONS, LANGUAGES, LANGUAGE_FLAGS, Language, User } from '@/lib/types'
-import { Settings, UserRound, ClipboardList, Lock, ChevronRight, Check } from 'lucide-react'
+import { Settings, UserRound, Lock, ChevronRight, Check } from 'lucide-react'
 
-// Settings hub: the current reader's profile (open to the kid) plus links to
-// their daily reading plan and the PIN-protected parent area.
+// Settings hub: the current reader's profile (open to the kid) plus a link to
+// the PIN-protected parent area.
 export default function SettingsPage() {
   const { user, setUser } = useUser()
   const [name, setName] = useState('')
@@ -178,7 +178,6 @@ export default function SettingsPage() {
 
       {/* Links */}
       {[
-        { href: '/settings/plan', Icon: ClipboardList, label: 'Daily Reading Plan', sub: 'Language and page target for each day', c: 'var(--candy-teal)', ink: 'var(--candy-teal-ink)' },
         { href: '/settings/parent', Icon: Lock, label: 'Parent Area', sub: 'Rewards, points rules, family goal · PIN', c: 'var(--candy-grape)', ink: 'var(--candy-grape-ink)' },
       ].map(({ href, Icon, label, sub, c, ink }, i) => (
         <Link

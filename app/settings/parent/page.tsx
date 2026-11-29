@@ -248,13 +248,12 @@ function PointsRules({ settings, setSettings, call, onDone }: { settings: Family
   const [main, setMain] = useState(String(settings.book_points_main))
   const [second, setSecond] = useState(String(settings.book_points_second))
   const [cap, setCap] = useState(settings.streak_cap == null ? '' : String(settings.streak_cap))
-  const [needTarget, setNeedTarget] = useState(settings.streak_requires_target)
   const [busy, setBusy] = useState(false)
 
   async function save() {
     setBusy(true)
     const r = await call('/api/family-settings', 'PUT', {
-      book_points_main: main, book_points_second: second, streak_cap: cap, streak_requires_target: needTarget,
+      book_points_main: main, book_points_second: second, streak_cap: cap,
     })
     setBusy(false)
     if (r.ok) { setSettings(r.data); onDone('Points rules saved') }
@@ -277,14 +276,7 @@ function PointsRules({ settings, setSettings, call, onDone }: { settings: Family
       <p className="text-xs font-extrabold mb-1">Streaks</p>
       <p className="text-[11px] mb-2" style={{ color: 'var(--color-muted)' }}>Day 1 earns 1, day 2 earns 2, day 3 earns 3… Missing a day starts over at 1.</p>
       <label className={labelCls} style={labelStyle}>Max points per day (blank = no cap)</label>
-      <input value={cap} onChange={(e) => setCap(e.target.value)} type="number" inputMode="numeric" placeholder="No cap" className={`${inputCls} w-full mb-3`} style={inputStyle} />
-      <label className="flex items-start gap-2.5 mb-4 cursor-pointer">
-        <input type="checkbox" checked={needTarget} onChange={(e) => setNeedTarget(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[var(--candy-grape)]" />
-        <span className="text-sm font-bold leading-snug">
-          A streak day must hit the daily page target
-          <span className="block text-[11px] font-semibold" style={{ color: 'var(--color-muted)' }}>Off: any reading counts. Applies to points from now on.</span>
-        </span>
-      </label>
+      <input value={cap} onChange={(e) => setCap(e.target.value)} type="number" inputMode="numeric" placeholder="No cap" className={`${inputCls} w-full mb-4`} style={inputStyle} />
       <SaveButton onClick={save} busy={busy} />
     </Section>
   )
