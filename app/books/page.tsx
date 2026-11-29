@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Pencil, Trash2, Plus, Check, X, Camera, BookOpen, Search, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Pencil, Trash2, Plus, Check, X, Camera, BookOpen, Search, ChevronLeft, ChevronRight, List, Library } from 'lucide-react'
 import { Book, ReadingLog, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, categoryOf } from '@/lib/types'
 import { useUser } from '@/components/UserContext'
 import ProgressBar from '@/components/ProgressBar'
 import FilterDropdown from '@/components/FilterDropdown'
+import ShelfView from '@/components/ShelfView'
 import Toast from '@/components/Toast'
 import { getCurrentPage, progressPercent, todayLocal } from '@/lib/utils'
 
@@ -73,6 +74,16 @@ export default function BooksPage() {
   // Tracks the toast-owner's settle so an unmount mid-flight still commits.
   const pendingRef = useRef<{ book: Book; index: number } | null>(null)
   pendingRef.current = pendingDelete
+
+  // List (browse and edit) or shelf (bookcase). Remembered on this device.
+  const [view, setView] = useState<'list' | 'shelf'>('list')
+  useEffect(() => {
+    try { if (localStorage.getItem('rq_books_view') === 'shelf') setView('shelf') } catch {}
+  }, [])
+  function chooseView(v: 'list' | 'shelf') {
+    setView(v)
+    try { localStorage.setItem('rq_books_view', v) } catch {}
+  }
 
   // Filters
   const [search, setSearch] = useState('')
@@ -260,10 +271,12 @@ export default function BooksPage() {
     )
   }
 
+  const shelf = view === 'shelf'
+
   return (
     <div className="p-4 tab-content">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-3">
         <div>
           <h1 className="text-2xl">Book Library</h1>
           <p className="text-xs font-extrabold" style={{ color: 'var(--color-muted)' }}>{books.length} books · shared collection</p>
@@ -274,7 +287,7 @@ export default function BooksPage() {
             style={{ background: 'var(--candy-sky)', color: '#fff' }}>
             <Camera size={15} /> Scan
           </Link>
-          <button onClick={() => { setShowAdd((s) => !s); setError('') }}
+          <button onClick={() => { setShowAdd((s) => shelf || !s); chooseView('list'); setError('') }}
             className="sticker-sm sticker-press flex items-center gap-1.5 px-3 py-2 text-sm font-extrabold text-white"
             style={{ background: 'var(--candy-orange)' }}>
             <Plus size={15} /> Add
@@ -282,8 +295,23 @@ export default function BooksPage() {
         </div>
       </div>
 
+      {/* View switch */}
+      <div role="group" aria-label="Library view" className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-xl" style={{ background: 'var(--color-surface)' }}>
+        {([['list', 'List', List], ['shelf', 'Shelf', Library]] as const).map(([v, label, Icon]) => (
+          <button
+            key={v}
+            onClick={() => chooseView(v)}
+            aria-pressed={view === v}
+            className="flex items-center justify-center gap-1.5 rounded-lg text-sm font-extrabold"
+            style={{ minHeight: 40, background: view === v ? 'var(--color-card)' : 'transparent', color: view === v ? 'var(--color-text)' : 'var(--color-muted)', border: view === v ? '2px solid var(--ink)' : '2px solid transparent' }}
+          >
+            <Icon size={15} /> {label}
+          </button>
+        ))}
+      </div>
+
       {/* Add form */}
-      {showAdd && (
+      {showAdd && !shelf && (
         <div className="sticker pop p-4 mb-4" style={{ background: 'color-mix(in srgb, var(--candy-sun) 14%, var(--color-card))' }}>
           <h2 className="text-lg mb-3">Add a Book</h2>
           <div className="flex flex-col gap-2">
@@ -330,7 +358,7 @@ export default function BooksPage() {
 
       {/* Filters — only shown when there are books to filter */}
       {books.length > 0 && (
-        <div className="mb-4">
+        <div className={shelf ? 'mb-0' : 'mb-4'}>
           <div className="relative mb-2">
             <Search size={16} color="var(--color-muted)" className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -352,6 +380,7 @@ export default function BooksPage() {
               </button>
             )}
           </div>
+          {!shelf && (<>
           <div className="flex gap-2 items-center">
             <FilterDropdown<Category | 'All'>
               label="Filter by genre"
@@ -380,7 +409,8 @@ export default function BooksPage() {
               options={SORT_KEYS.map((k) => ({ value: k, label: SORT_LABELS[k] }))}
             />
           </div>
-          {filtersActive && (
+          </>)}
+          {!shelf && filtersActive && (
             <div className="flex items-center justify-between mt-2 px-1">
               <span className="text-xs font-bold" style={{ color: 'var(--color-muted)' }}>
                 {filteredBooks.length} of {books.length} {books.length === 1 ? 'book' : 'books'}
@@ -397,8 +427,12 @@ export default function BooksPage() {
         </div>
       )}
 
+      {shelf && books.length > 0 && (
+        <ShelfView books={books} search={search} language={langFilter} onLanguageChange={setLangFilter} />
+      )}
+
       {/* Pagination — only when the filtered list spans more than one page */}
-      {totalPages > 1 && (
+      {!shelf && totalPages > 1 && (
         <div className="flex items-center justify-between gap-3 mb-3">
           <button
             onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
@@ -427,7 +461,7 @@ export default function BooksPage() {
       )}
 
       {/* Flat book list — genre shown as a chip on each row */}
-      {sortedBooks.length > 0 && (
+      {!shelf && sortedBooks.length > 0 && (
         <div className="sticker overflow-hidden" style={{ background: 'var(--color-card)' }}>
           {pagedBooks.map((book, idx) => {
             const cp = getCurrentPage(book.id, logs)
@@ -544,7 +578,7 @@ export default function BooksPage() {
         </div>
       )}
 
-      {books.length > 0 && filteredBooks.length === 0 && (
+      {!shelf && books.length > 0 && filteredBooks.length === 0 && (
         <div className="text-center py-12" style={{ color: 'var(--color-muted)' }}>
           <Search size={40} color="var(--color-surface)" className="mx-auto mb-3" />
           <p className="font-bold">No matches</p>

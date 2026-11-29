@@ -11,13 +11,14 @@ import {
   isComplete,
 } from '@/lib/utils'
 import { useUser } from '@/components/UserContext'
+import { greeting } from '@/lib/greeting'
 import StreakBadge from '@/components/StreakBadge'
 import WeekChart from '@/components/WeekChart'
 import CategoryIcon from '@/components/CategoryIcon'
 import FamilyGoalCard from '@/components/FamilyGoalCard'
 import PointsCard from '@/components/PointsCard'
 import InProgressCard from '@/components/InProgressCard'
-import { Trophy, Star, BarChart2, Flame, ChevronRight, ChevronLeft } from 'lucide-react'
+import { Star, BarChart2, Flame, ChevronRight, ChevronLeft } from 'lucide-react'
 
 export default function Dashboard() {
   const { user } = useUser()
@@ -123,12 +124,13 @@ export default function Dashboard() {
   }
 
   const accent = user.avatar_color
+  const hello = greeting(user.name, streak, past7[0].totalDelta, today, new Date().getHours())
 
   return (
     <div className="p-4 tab-content">
       {/* Hero — a big sticker banner with a sun-ray glow behind the greeting */}
       <div
-        className="sticker pop relative overflow-hidden p-4 mb-5 flex items-center justify-between"
+        className="sticker pop relative overflow-hidden p-4 mb-5"
         style={{
           ['--i' as string]: 0,
           background: `linear-gradient(135deg, ${user.avatar_color} 0%, var(--candy-sun) 100%)`,
@@ -137,32 +139,28 @@ export default function Dashboard() {
         {/* Decorative bubbles for depth */}
         <div aria-hidden className="absolute rounded-full" style={{ width: 120, height: 120, top: -50, right: -30, background: 'rgba(255,255,255,0.18)' }} />
         <div aria-hidden className="absolute rounded-full" style={{ width: 70, height: 70, bottom: -30, right: 60, background: 'rgba(255,255,255,0.12)' }} />
-        <div className="relative">
-          <h1 className="text-2xl text-white" style={{ textShadow: '0 2px 0 rgba(0,0,0,0.12)' }}>
-            {user.avatar_emoji} Hey, {user.name}!
-          </h1>
-          <p className="text-sm text-white font-extrabold" style={{ opacity: 0.95 }}>
-            {booksCompleted > 0 ? (
-              <span className="flex items-center gap-1.5">
-                <Trophy size={14} />
-                {booksCompleted} book{booksCompleted > 1 ? 's' : ''} completed!
-              </span>
-            ) : (
-              'Start your adventure!'
-            )}
-          </p>
+        <div className="relative flex items-center gap-3 mb-3">
+          <span aria-hidden className="flex items-center justify-center rounded-2xl flex-shrink-0 text-3xl" style={{ width: 52, height: 52, background: '#FFFFFF', border: '2px solid #1A1A1A' }}>
+            {user.avatar_emoji}
+          </span>
+          {/* Dark shadow keeps white text readable on the yellow end. */}
+          <div className="min-w-0 text-white" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.5)' }}>
+            <p className="text-xs font-extrabold">{hello.hello}</p>
+            <h1 className="text-xl leading-tight">{hello.title}</h1>
+            <p className="text-sm font-bold leading-snug">{hello.subtitle}</p>
+          </div>
         </div>
-        <div className="relative flex flex-col items-end gap-1.5">
+        <div className="relative flex flex-wrap gap-2">
           <StreakBadge streak={streak} />
           {points !== null && (
             <Link
               href="/rewards"
-              className="pressable flex items-center gap-1.5 px-3 py-1.5 rounded-full font-bold text-sm"
-              style={{ background: 'rgba(255,255,255,0.25)', color: '#FFFFFF' }}
+              className="pressable flex items-center gap-1.5 px-3 py-1.5 rounded-full font-extrabold text-sm"
+              style={{ background: '#FFFFFF', color: '#1A1A1A', border: '2px solid #1A1A1A' }}
               aria-label={`${points} points — open rewards`}
             >
-              <Star size={15} fill="currentColor" />
-              <span>{points}</span>
+              <Star size={16} color="#B7791F" fill="#FFD93D" />
+              <span>{points} points</span>
             </Link>
           )}
         </div>

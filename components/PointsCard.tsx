@@ -25,8 +25,8 @@ export default function PointsCard({ balance, transactions, index }: { balance: 
     .reduce((s, t) => s + t.amount, 0)
 
   const sources = [
-    { label: 'Books', value: sum('book') },
-    { label: 'Streaks', value: sum('streak') },
+    { label: 'From books', value: sum('book') },
+    { label: 'From streaks', value: sum('streak') },
     { label: 'Bonus', value: sum('adjust') },
     { label: 'Spent', value: -sum('redeem') },
   ]
@@ -53,6 +53,7 @@ export default function PointsCard({ balance, transactions, index }: { balance: 
         </span>
       </div>
 
+      <p className="text-[11px] font-bold mb-1" style={{ color: 'var(--color-muted)' }}>Where the points came from</p>
       <div className="grid grid-cols-4 gap-2 mb-3">
         {sources.map((s) => (
           <div key={s.label} className="rounded-xl py-1.5 text-center" style={{ background: 'var(--color-bg)' }}>
