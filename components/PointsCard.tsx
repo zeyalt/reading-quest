@@ -1,32 +1,26 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Star, ChevronRight } from 'lucide-react'
-import type { PointsTransaction, Reward } from '@/lib/types'
+import type { Reward } from '@/lib/types'
+
+export interface PointsSummary {
+  balance: number
+  byKind: Record<string, number>
+  earnedThisWeek: number
+}
 
 // The reader's points at a glance: balance, where the points came from, and how
-// far it is to the next reward.
-export default function PointsCard({ balance, transactions, index }: { balance: number; transactions: PointsTransaction[]; index: number }) {
-  const [rewards, setRewards] = useState<Reward[]>([])
-
-  useEffect(() => {
-    fetch('/api/rewards')
-      .then((r) => (r.ok ? r.json() : []))
-      .then(setRewards)
-      .catch(() => {})
-  }, [])
-
-  const sum = (kind: PointsTransaction['kind']) => transactions.filter((t) => t.kind === kind).reduce((s, t) => s + t.amount, 0)
-  const weekAgo = Date.now() - 7 * 86_400_000
-  // Only what was earned by reading, so a parent's bonus doesn't inflate the week.
-  const thisWeek = transactions
-    .filter((t) => (t.kind === 'book' || t.kind === 'streak') && new Date(t.created_at).getTime() >= weekAgo)
-    .reduce((s, t) => s + t.amount, 0)
+// far it is to the next reward. Data is loaded by the Home page together with
+// everything else, so this card never waits for a request of its own.
+export default function PointsCard({ summary, rewards, index }: { summary: PointsSummary; rewards: Reward[]; index: number }) {
+  const { balance, byKind, earnedThisWeek: thisWeek } = summary
+  const sum = (kind: string) => byKind[kind] ?? 0
 
   const sources = [
     { label: 'From books', value: sum('book') },
     { label: 'From streaks', value: sum('streak') },
+    { label: 'From pages', value: sum('pages') },
     { label: 'Bonus', value: sum('adjust') },
     { label: 'Spent', value: -sum('redeem') },
   ]
@@ -54,7 +48,7 @@ export default function PointsCard({ balance, transactions, index }: { balance: 
       </div>
 
       <p className="text-[11px] font-bold mb-1" style={{ color: 'var(--color-muted)' }}>Where the points came from</p>
-      <div className="grid grid-cols-4 gap-2 mb-3">
+      <div className="grid grid-cols-3 gap-2 mb-3">
         {sources.map((s) => (
           <div key={s.label} className="rounded-xl py-1.5 text-center" style={{ background: 'var(--color-bg)' }}>
             <div className="text-sm font-extrabold tabular-nums">{s.value}</div>

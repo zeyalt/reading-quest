@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, categoryOf } from '@/lib/types'
 import { Sparkles, BookOpen, Camera, Search, AlertCircle, ChevronLeft } from 'lucide-react'
-import CategoryIcon from '@/components/CategoryIcon'
+import FilterDropdown from '@/components/FilterDropdown'
 
 // Resize and re-encode an image client-side so we stay well under Vercel's
 // 4.5MB request body limit. 1568px is Anthropic's recommended max edge for vision.
@@ -335,8 +335,10 @@ export default function AddPhotoPage() {
           {detected.map((book, idx) => (
             <div
               key={idx}
-              className="sticker p-4 mb-3"
+              className="sticker relative p-4 mb-3"
               style={{
+                // Earlier cards sit above later ones so an open dropdown isn't hidden by the next card.
+                zIndex: detected.length - idx,
                 background: book.duplicate ? 'var(--color-surface)' : 'var(--color-card)',
                 opacity: book.include ? 1 : 0.6,
               }}
@@ -380,28 +382,24 @@ export default function AddPhotoPage() {
                     value={book.total_pages}
                     onChange={(e) => updateDetected(idx, { total_pages: parseInt(e.target.value) || '' })}
                     placeholder={book.pagesLoading ? 'Looking up...' : 'Pages *'}
-                    className="flex-1 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
+                    className="flex-1 min-w-0 rounded-xl border-2 px-3 py-2 font-semibold text-sm outline-none"
                     style={{ borderColor: book.total_pages === '' && !book.pagesLoading ? 'var(--error-fg)' : 'var(--color-surface)' }}
                   />
-                  <select
+                  <FilterDropdown<Category>
+                    label="Category"
                     value={book.category}
-                    onChange={(e) => updateDetected(idx, { category: e.target.value as Category })}
-                    className="flex-1 rounded-xl border-2 px-2 py-2 font-semibold text-sm outline-none"
-                    style={{ borderColor: 'var(--color-surface)' }}
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
+                    onChange={(category) => updateDetected(idx, { category })}
+                    options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                  />
                 </div>
-                <select
-                  value={book.language}
-                  onChange={(e) => updateDetected(idx, { language: e.target.value as Language })}
-                  className="w-full rounded-xl border-2 px-2 py-2 font-semibold text-sm outline-none"
-                  style={{ borderColor: 'var(--color-surface)' }}
-                >
-                  {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
-                </select>
+                <div className="flex">
+                  <FilterDropdown<Language>
+                    label="Language"
+                    value={book.language}
+                    onChange={(language) => updateDetected(idx, { language })}
+                    options={LANGUAGES.map((l) => ({ value: l, label: l }))}
+                  />
+                </div>
               </div>
             </div>
           ))}

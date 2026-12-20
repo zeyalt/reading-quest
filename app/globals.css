@@ -9,15 +9,11 @@
 
 :root {
   --bg: #FFF8F0;
-  --orange: #FF6B35;
-  --yellow: #FFD93D;
-  --teal: #00C9A7;
 
   /* Brand colour as a semantic token. Previously the orange literal #FF6B35 was
      hardcoded across pages/components; reference var(--color-primary) instead so
      the brand is themeable and can't drift. */
   --color-primary: #FF6B35;
-  --color-on-primary: #FFFFFF;
   --text: #2D2D2D;
   --muted: #6B6B6B;
   --card: #FFFFFF;
@@ -196,8 +192,8 @@ h1, h2, h3 {
 }
 .pop {
   opacity: 0;
-  animation: popIn 0.42s var(--spring) forwards;
-  animation-delay: calc(var(--i, 0) * 60ms);
+  animation: popIn 0.3s var(--spring) forwards;
+  animation-delay: calc(min(var(--i, 0), 3) * 40ms);
 }
 @media (prefers-reduced-motion: reduce) {
   .pop { opacity: 1; animation: none; }
@@ -248,17 +244,6 @@ h1, h2, h3 {
   animation: flamePulse 1s ease-in-out infinite;
 }
 
-/* Success flash */
-@keyframes successFlash {
-  0% { background-color: transparent; }
-  30% { background-color: var(--success-bg); }
-  100% { background-color: transparent; }
-}
-
-.success-flash {
-  animation: successFlash 1s ease;
-}
-
 /* Tab fade */
 .tab-content {
   animation: fadeIn 0.15s ease;
@@ -267,17 +252,6 @@ h1, h2, h3 {
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-/* Hide the horizontal scrollbar on the milestones strip while keeping
-   the scroll behaviour. Without this, mobile browsers can show a 1-2px
-   scrollbar at the bottom of the card that looks like a visual artefact. */
-.milestones-scroll {
-  scrollbar-width: none;          /* Firefox */
-  -ms-overflow-style: none;       /* Edge legacy */
-}
-.milestones-scroll::-webkit-scrollbar {
-  display: none;                  /* Chromium / Safari */
 }
 
 /* Diary date picker: hide the browser's built-in calendar icon so the whole

@@ -31,11 +31,16 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
   const [progress, setProgress] = useState<Progress | null>(null)
   const [who, setWho] = useState<string>('all')
   const [selected, setSelected] = useState<Book | null>(null)
+  const [readingOnly, setReadingOnly] = useState(false)
+  const [challenges, setChallenges] = useState<Set<string>>(new Set()) // 'userId:bookId'
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const users: User[] = await fetch('/api/users').then((r) => r.json())
+      const [users, tagged]: [User[], { user_id: string; book_id: string }[]] = await Promise.all([
+        fetch('/api/users').then((r) => r.json()),
+        fetch('/api/challenges').then((r) => r.json()).catch(() => []),
+      ])
       const logs: ReadingLog[][] = await Promise.all(
         users.map((u) => fetch(`/api/reading-log?user_id=${u.id}&limit=1000`).then((r) => r.json())),
       )
@@ -45,7 +50,7 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
           ;(map[l.book_id] ??= {})[u.id] = { page: l.current_page, date: l.date }
         }
       })
-      if (!cancelled) { setReaders(users); setProgress(map) }
+      if (!cancelled) { setReaders(users); setProgress(map); setChallenges(new Set(tagged.map((t) => `${t.user_id}:${t.book_id}`))) }
     })()
     return () => { cancelled = true }
   }, [])
@@ -54,12 +59,14 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
 
   const ids = who === 'all' ? readers.map((r) => r.id) : [who]
   const finishedBy = (b: Book, id: string) => (progress[b.id]?.[id]?.page ?? -1) >= b.total_pages
+  const isChallenge = (b: Book, id: string) => challenges.has(`${id}:${b.id}`)
   const isRead = (b: Book) => ids.some((id) => finishedBy(b, id))
-  // Date last read if the book is in progress (and nobody selected has finished it).
+  // Date a selected reader last read this book, if they have started it and not
+  // finished it yet. Empty when nobody selected is mid-book.
   const readingSince = (b: Book) =>
-    isRead(b) ? '' : ids.reduce((d, id) => {
+    ids.reduce((d, id) => {
       const p = progress[b.id]?.[id]
-      return p && p.page > 0 && p.date > d ? p.date : d
+      return p && p.page > 0 && p.page < b.total_pages && p.date > d ? p.date : d
     }, '')
 
   const q = search.trim().toLowerCase()
@@ -67,9 +74,12 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
     (language === 'All' || b.language === language) &&
     (!q || b.title.toLowerCase().includes(q) || (b.author ?? '').toLowerCase().includes(q)))
 
+  const readingCount = visible.filter((b) => readingSince(b)).length
+  const shown = readingOnly ? visible.filter((b) => readingSince(b)) : visible
+
   const shelves = CATEGORIES.map((genre) => ({
     genre,
-    books: visible
+    books: shown
       .filter((b) => categoryOf(b.category) === genre)
       .sort((a, b) => readingSince(b).localeCompare(readingSince(a)) || a.title.localeCompare(b.title, 'en', { numeric: true })),
   })).filter((s) => s.books.length > 0)
@@ -91,12 +101,33 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
         />
       </div>
 
+      <button
+        onClick={() => setReadingOnly((v) => !v)}
+        aria-pressed={readingOnly}
+        className="sticker-sm sticker-press flex items-center justify-between gap-2 w-full px-3 mb-2 text-sm font-extrabold"
+        style={{
+          minHeight: 44,
+          background: readingOnly ? 'var(--color-primary)' : 'var(--color-card)',
+          color: readingOnly ? '#FFFFFF' : 'var(--color-text)',
+        }}
+      >
+        <span className="flex items-center gap-2">
+          <span aria-hidden style={{ width: 7, height: 15, background: '#FFC93C', border: '1.5px solid #1A1A1A', clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%)' }} />
+          Currently reading
+        </span>
+        <span className="tabular-nums">{readingCount}</span>
+      </button>
+
       <p className="text-xs font-bold mb-2 px-1" style={{ color: 'var(--color-muted)' }}>
-        {visible.filter(isRead).length} of {visible.length} read · ribbon = reading · faded = new
+        {readingOnly
+          ? 'Started but not finished yet'
+          : `${visible.filter(isRead).length} of ${visible.length} read · ribbon = reading · faded = new`}
       </p>
 
       {shelves.length === 0 ? (
-        <p className="text-sm text-center py-8" style={{ color: 'var(--color-muted)' }}>No books match.</p>
+        <p className="text-sm text-center py-8" style={{ color: 'var(--color-muted)' }}>
+          {readingOnly ? `${who === 'all' ? 'Nobody' : readers.find((r) => r.id === who)?.name} is partway through a book right now.` : 'No books match.'}
+        </p>
       ) : (
         // Edge to edge (-mx-4 cancels the page padding) so shelves swipe off-screen.
         <div className="-mx-4" aria-label="Bookcase">
@@ -132,6 +163,9 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
                             boxShadow: 'inset -3px 0 0 rgba(0,0,0,0.18), inset 2px 0 0 rgba(255,255,255,0.28)',
                           }}
                         >
+                          {ids.some((id) => isChallenge(b, id)) && (
+                            <span aria-hidden className="absolute font-extrabold leading-none" style={{ top: 3, left: 3, fontSize: 10, color: '#FFC93C', textShadow: '0 0 2px #1A1A1A, 0 0 2px #1A1A1A' }}>★</span>
+                          )}
                           {reading && (
                             <span aria-hidden className="absolute" style={{ top: -2, right: 3, width: 6, height: 17, background: '#FFC93C', border: '1.5px solid #1A1A1A', clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%)' }} />
                           )}
@@ -192,7 +226,7 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
                 return (
                   <div key={r.id} className="rounded-xl px-3 py-2" style={{ background: 'var(--color-bg)' }}>
                     <div className="flex justify-between text-sm font-bold mb-1">
-                      <span>{r.avatar_emoji} {r.name}</span>
+                      <span>{r.avatar_emoji} {r.name}{isChallenge(selected, r.id) && <span className="ml-1.5 text-xs font-extrabold" style={{ color: 'var(--candy-orange-ink)' }}>★ Challenge</span>}</span>
                       <span style={{ color: finished ? 'var(--success-fg)' : 'var(--color-muted)' }}>
                         {finished ? 'Finished' : page > 0 ? `Page ${page} of ${selected.total_pages}` : 'Not started'}
                       </span>

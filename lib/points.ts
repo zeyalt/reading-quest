@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Book, FamilySettings, PointsKind, PointsTransaction, ReadingLog, User } from './types'
 import { pagesByDate } from './utils'
+import { selectAll } from './paged'
 
 export interface EarnedEvent {
   ref_key: string
@@ -101,6 +102,79 @@ export function findRaises(
   })
 }
 
+export const PAGE_BLOCK = 10
+
+type PageRules = Pick<FamilySettings, 'page_points_base' | 'page_points_challenge' | 'page_points_start'>
+
+// Points for pages read. Every 10-page block of a book (the last block ends at
+// the final page) pays once, the first time the reader's page reaches its end.
+// Keyed by book and block, not by day, so logging a day late, fixing a page
+// number, or re-reading can never pay a block twice. Blocks reached before
+// page_points_start earn nothing. A block pays the challenge rate if a parent
+// had tagged the book for this reader when it was first paid.
+export function computePageEvents(
+  logs: ReadingLog[],
+  books: Book[],
+  challenged: Set<string>,
+  rules: PageRules,
+): EarnedEvent[] {
+  const events: EarnedEvent[] = []
+  const logsByBook = new Map<string, ReadingLog[]>()
+  for (const l of logs) {
+    const arr = logsByBook.get(l.book_id)
+    if (arr) arr.push(l)
+    else logsByBook.set(l.book_id, [l])
+  }
+
+  for (const book of books) {
+    const bookLogs = logsByBook.get(book.id)
+    if (!bookLogs || book.total_pages <= 0) continue
+    const challenge = challenged.has(book.id)
+    const amount = challenge ? rules.page_points_challenge : rules.page_points_base
+    const blocks = Math.ceil(book.total_pages / PAGE_BLOCK)
+    let reached = 0
+    for (const l of [...bookLogs].sort((a, b) => a.date.localeCompare(b.date))) {
+      while (reached < blocks && Math.min((reached + 1) * PAGE_BLOCK, book.total_pages) <= l.current_page) {
+        reached++
+        if (l.date < rules.page_points_start) continue
+        const from = (reached - 1) * PAGE_BLOCK + 1
+        const to = Math.min(reached * PAGE_BLOCK, book.total_pages)
+        events.push({
+          ref_key: `pages:${book.id}:${reached}`,
+          amount,
+          kind: 'pages',
+          description: `Read pages ${from}–${to} of “${book.title}”${challenge ? ' ★' : ''}`,
+        })
+      }
+    }
+  }
+  return events.filter((e) => e.amount > 0)
+}
+
+// Each 10-page block is its own ledger row (so none can be paid twice), but a
+// day of reading would flood the history. Merge the rows for one book on one
+// day into a single line for display; the ledger itself is untouched.
+export function collapsePages<T extends { kind: PointsKind; ref_key: string | null; amount: number; description: string; created_at: string }>(rows: T[]): T[] {
+  const out: T[] = []
+  const groups = new Map<string, { row: T; pages: number }>()
+  for (const r of rows) {
+    const range = /^Read pages (\d+)–(\d+) of “(.*)”( ★)?$/.exec(r.description)
+    if (r.kind !== 'pages' || !r.ref_key || !range) { out.push(r); continue }
+    const key = `${r.ref_key.split(':')[1]}|${new Date(r.created_at).toLocaleDateString('en-CA')}`
+    const pages = Number(range[2]) - Number(range[1]) + 1
+    const g = groups.get(key)
+    if (g) { g.row.amount += r.amount; g.pages += pages; continue }
+    const row = { ...r }
+    groups.set(key, { row, pages })
+    out.push(row)
+  }
+  for (const { row, pages } of groups.values()) {
+    const m = /“(.*)”( ★)?$/.exec(row.description)!
+    row.description = `Read ${pages} page${pages === 1 ? '' : 's'} of “${m[1]}”${m[2] ?? ''}`
+  }
+  return out
+}
+
 // Recompute a reader's automatic awards: insert any that are missing, and raise
 // later streak days after a late entry. `changedDate` is the day whose log was
 // just saved or removed. Returns what was newly earned (so the UI can celebrate
@@ -108,15 +182,40 @@ export function findRaises(
 export async function syncPoints(supabase: SupabaseClient, userId: string, changedDate: string): Promise<PointsTransaction[]> {
   const [userRes, logsRes, booksRes, settingsRes] = await Promise.all([
     supabase.from('users').select('second_language').eq('id', userId).single(),
-    supabase.from('reading_log').select('*').eq('user_id', userId),
+    selectAll<ReadingLog>((from, to) => supabase.from('reading_log').select('*').eq('user_id', userId).order('id').range(from, to)),
     supabase.from('books').select('*'),
     supabase.from('family_settings').select('*').eq('id', 1).single(),
   ])
-  const err = userRes.error ?? logsRes.error ?? booksRes.error ?? settingsRes.error
+  const err = userRes.error ?? booksRes.error ?? settingsRes.error
   if (err) throw new Error(err.message)
+  const pageRules: PageRules = {
+    // Defaults until the 2026-12-20 migration adds these columns.
+    page_points_base: settingsRes.data?.page_points_base ?? 1,
+    page_points_challenge: settingsRes.data?.page_points_challenge ?? 2,
+    page_points_start: settingsRes.data?.page_points_start ?? '2026-12-20',
+  }
 
-  const events = computeEarnedEvents(logsRes.data ?? [], booksRes.data ?? [], userRes.data ?? { second_language: null }, settingsRes.data)
-  if (events.length === 0) return []
+  // Pages are paid separately so a problem there can never stop streak and
+  // book points (for example if the migration has not been run yet).
+  let pageRows: PointsTransaction[] = []
+  try {
+    const tagged = await supabase.from('book_challenges').select('book_id').eq('user_id', userId)
+    const challenged = new Set<string>(tagged.error ? [] : (tagged.data ?? []).map((r) => r.book_id))
+    const pageEvents = computePageEvents(logsRes, booksRes.data ?? [], challenged, pageRules)
+    if (pageEvents.length > 0) {
+      const paid = await supabase
+        .from('points_transactions')
+        .upsert(pageEvents.map((e) => ({ ...e, user_id: userId })), { onConflict: 'user_id,ref_key', ignoreDuplicates: true })
+        .select()
+      if (paid.error) throw new Error(paid.error.message)
+      pageRows = paid.data ?? []
+    }
+  } catch (e) {
+    console.error('page points failed:', e)
+  }
+
+  const events = computeEarnedEvents(logsRes, booksRes.data ?? [], userRes.data ?? { second_language: null }, settingsRes.data)
+  if (events.length === 0) return collapsePages(pageRows)
 
   const { data, error } = await supabase
     .from('points_transactions')
@@ -146,11 +245,11 @@ export async function syncPoints(supabase: SupabaseClient, userId: string, chang
     if (res.error) throw new Error(res.error.message)
     if (r.gained > 0) raised.push({ ...res.data, amount: r.gained })
   }
-  return [...inserted, ...raised]
+  return [...inserted, ...raised, ...collapsePages(pageRows)]
 }
 
 export async function getBalance(supabase: SupabaseClient, userId: string): Promise<number> {
-  const { data, error } = await supabase.from('points_transactions').select('amount').eq('user_id', userId)
-  if (error) throw new Error(error.message)
-  return data.reduce((s, r) => s + r.amount, 0)
+  const rows = await selectAll<{ amount: number }>((from, to) =>
+    supabase.from('points_transactions').select('amount').eq('user_id', userId).order('created_at').order('id').range(from, to))
+  return rows.reduce((s, r) => s + r.amount, 0)
 }

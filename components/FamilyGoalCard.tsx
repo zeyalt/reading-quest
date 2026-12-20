@@ -1,10 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import { Users, PartyPopper } from 'lucide-react'
-import { todayLocal } from '@/lib/utils'
 
-interface Goal {
+export interface Goal {
   month: string
   target: number
   reward: string | null
@@ -14,17 +12,8 @@ interface Goal {
 
 // Shared monthly pages goal. One bar, one coloured segment per reader, so
 // everyone sees their own contribution to the team total.
-export default function FamilyGoalCard({ index }: { index: number }) {
-  const [goal, setGoal] = useState<Goal | null>(null)
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    fetch(`/api/family-goal?month=${todayLocal().slice(0, 7)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then(setGoal)
-      .catch(() => setFailed(true))
-  }, [])
-
+// The Home page loads the goal alongside its other data and passes it in.
+export default function FamilyGoalCard({ goal, failed, index }: { goal: Goal | null; failed: boolean; index: number }) {
   if (failed) return null
   // Same footprint as the card, so Home doesn't jump when it arrives.
   if (!goal) return <div className="skeleton h-[150px] w-full mb-5 rounded-2xl" />

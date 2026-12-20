@@ -57,6 +57,7 @@ export default function BooksPage() {
   const { user } = useUser()
   const [books, setBooks] = useState<Book[]>([])
   const [logs, setLogs] = useState<ReadingLog[]>([])
+  const [challengeIds, setChallengeIds] = useState<Set<string>>(new Set()) // this reader's challenge books
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [form, setForm] = useState<BookForm>(emptyForm())
@@ -105,12 +106,14 @@ export default function BooksPage() {
 
   async function load() {
     if (!user) return
-    const [bRes, lRes] = await Promise.all([
+    const [bRes, lRes, cRes] = await Promise.all([
       fetch('/api/books'),
       fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
+      fetch('/api/challenges'),
     ])
     setBooks(await bRes.json())
     setLogs(await lRes.json())
+    if (cRes.ok) setChallengeIds(new Set(((await cRes.json()) as { user_id: string; book_id: string }[]).filter((t) => t.user_id === user.id).map((t) => t.book_id)))
     setLoading(false)
   }
 
@@ -312,7 +315,8 @@ export default function BooksPage() {
 
       {/* Add form */}
       {showAdd && !shelf && (
-        <div className="sticker pop p-4 mb-4" style={{ background: 'color-mix(in srgb, var(--candy-sun) 14%, var(--color-card))' }}>
+        // relative + z-index lifts the card (and its open dropdowns) above the filters below it.
+        <div className="sticker pop relative z-20 p-4 mb-4" style={{ background: 'color-mix(in srgb, var(--candy-sun) 14%, var(--color-card))' }}>
           <h2 className="text-lg mb-3">Add a Book</h2>
           <div className="flex flex-col gap-2">
             <input type="text" placeholder="Title *" value={form.title}
@@ -328,16 +332,20 @@ export default function BooksPage() {
               className="rounded-xl border-2 px-3 py-2.5 font-semibold text-sm outline-none"
               style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }} />
             <div className="flex gap-2">
-              <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value as Category }))}
-                className="flex-1 rounded-xl border-2 px-3 py-2.5 font-semibold text-sm outline-none"
-                style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <select value={form.language} onChange={(e) => setForm((f) => ({ ...f, language: e.target.value as Language }))}
-                className="flex-1 rounded-xl border-2 px-3 py-2.5 font-semibold text-sm outline-none"
-                style={{ borderColor: 'var(--color-surface)', background: 'var(--color-card)' }}>
-                {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
-              </select>
+              <FilterDropdown<Category>
+                label="Category"
+                className="flex-[3]"
+                value={form.category}
+                onChange={(category) => setForm((f) => ({ ...f, category }))}
+                options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+              />
+              <FilterDropdown<Language>
+                label="Language"
+                className="flex-[2]"
+                value={form.language}
+                onChange={(language) => setForm((f) => ({ ...f, language }))}
+                options={LANGUAGES.map((l) => ({ value: l, label: l }))}
+              />
             </div>
             {error && <p className="text-xs font-bold" style={{ color: 'var(--error-fg)' }}>{error}</p>}
             <div className="flex gap-2 mt-1">
@@ -483,6 +491,11 @@ export default function BooksPage() {
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: color + '1A', color }}>
                           {book.category}
                         </span>
+                        {challengeIds.has(book.id) && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: 'color-mix(in srgb, var(--candy-orange) 18%, transparent)', color: 'var(--candy-orange-ink)' }}>
+                            ★ Challenge
+                          </span>
+                        )}
                         {book.author && (
                           <span className="text-[11px]" style={{ color: 'var(--color-muted)' }}>{book.author}</span>
                         )}

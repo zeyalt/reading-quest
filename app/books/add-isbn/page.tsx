@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language } from '@/lib/types'
 import { toIsbn13 } from '@/lib/isbn'
+import FilterDropdown from '@/components/FilterDropdown'
 import type { IsbnLookup } from '@/app/api/lookup-isbn/route'
 import { AlertCircle, Barcode, BookOpen, Camera, CheckCircle2, ChevronLeft, Flashlight, Search } from 'lucide-react'
 
@@ -426,16 +427,24 @@ export default function AddIsbnPage() {
                 onChange={(e) => update({ total_pages: parseInt(e.target.value) || '' })}
                 placeholder="Pages *"
                 aria-label="Total pages"
-                className={fieldCls}
+                className={`${fieldCls} min-w-0 flex-1`}
                 style={{ ...fieldStyle, borderColor: draft.total_pages === '' ? 'var(--error-fg)' : fieldStyle.borderColor }}
               />
-              <select value={draft.language} onChange={(e) => update({ language: e.target.value as Language })} aria-label="Language" className={fieldCls} style={fieldStyle}>
-                {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
-              </select>
+              <FilterDropdown<Language>
+                label="Language"
+                value={draft.language}
+                onChange={(language) => update({ language })}
+                options={LANGUAGES.map((l) => ({ value: l, label: l }))}
+              />
             </div>
-            <select value={draft.category} onChange={(e) => update({ category: e.target.value as Category })} aria-label="Category" className={fieldCls} style={fieldStyle}>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            <div className="flex">
+              <FilterDropdown<Category>
+                label="Category"
+                value={draft.category}
+                onChange={(category) => update({ category })}
+                options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+              />
+            </div>
           </div>
 
           {error && (

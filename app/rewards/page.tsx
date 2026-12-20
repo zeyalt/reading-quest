@@ -1,17 +1,19 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Gift, History, Star, Flame, BookCheck, Sparkles, ShoppingBag, Lightbulb, HelpCircle, X, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Gift, History, Star, Flame, BookCheck, BookOpen, Sparkles, ShoppingBag, Lightbulb, HelpCircle, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { FamilySettings, PointsKind, PointsTransaction, Reward, User } from '@/lib/types'
 import { useUser } from '@/components/UserContext'
 import PinPad from '@/components/PinPad'
 import Toast from '@/components/Toast'
+import { collapsePages } from '@/lib/points'
 
 const KIND_STYLE: Record<PointsKind, { Icon: typeof Star; c: string; ink: string }> = {
   streak: { Icon: Flame,       c: 'var(--candy-orange)', ink: 'var(--candy-orange-ink)' },
   book:   { Icon: BookCheck,   c: 'var(--candy-teal)',   ink: 'var(--candy-teal-ink)' },
   redeem: { Icon: ShoppingBag, c: 'var(--candy-rose)',   ink: 'var(--candy-rose-ink)' },
   adjust: { Icon: Sparkles,    c: 'var(--candy-grape)',  ink: 'var(--candy-grape-ink)' },
+  pages:  { Icon: BookOpen,    c: 'var(--candy-sky)',    ink: 'var(--candy-sky-ink)' },
 }
 
 const HISTORY_PAGE = 20
@@ -49,7 +51,8 @@ export default function RewardsPage() {
     }
     const p = await pRes.json()
     setBalance(p.balance ?? 0)
-    setHistory(p.transactions ?? [])
+    // One line per book per day, not one per 10-page block.
+    setHistory(collapsePages(p.transactions ?? []))
     const r = await rRes.json()
     setRewards(Array.isArray(r) ? r : [])
     setLoading(false)
@@ -263,6 +266,12 @@ function HowToEarnDialog({ rules, langs, onClose }: {
       title: 'Finish a book',
       points: `${rules.book_points_main} / ${rules.book_points_second} pts`,
       detail: `${main}: ${rules.book_points_main} points. ${second}: ${rules.book_points_second} points.`,
+    },
+    {
+      kind: 'pages' as const,
+      title: 'Read pages',
+      points: `${rules.page_points_base} / ${rules.page_points_challenge} per 10 pages`,
+      detail: `Every 10 pages of a book earns ${rules.page_points_base} point${rules.page_points_base === 1 ? '' : 's'}, even if you don't finish it. Challenge books ★ earn ${rules.page_points_challenge}. Counts from ${new Date(rules.page_points_start + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.`,
     },
     {
       kind: 'adjust' as const,

@@ -25,6 +25,8 @@ export async function PUT(req: NextRequest) {
   if ('streak_cap' in body) patch.streak_cap = intOrNull(body.streak_cap)
   if ('book_points_main' in body) patch.book_points_main = intOrNull(body.book_points_main) ?? 0
   if ('book_points_second' in body) patch.book_points_second = intOrNull(body.book_points_second) ?? 0
+  if ('page_points_base' in body) patch.page_points_base = Math.max(0, intOrNull(body.page_points_base) ?? 0)
+  if ('page_points_challenge' in body) patch.page_points_challenge = Math.max(0, intOrNull(body.page_points_challenge) ?? 0)
   if ('family_goal_pages' in body) patch.family_goal_pages = intOrNull(body.family_goal_pages)
   if ('family_goal_reward' in body) patch.family_goal_reward = String(body.family_goal_reward ?? '').trim() || null
 

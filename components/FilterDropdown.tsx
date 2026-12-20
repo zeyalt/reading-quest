@@ -8,16 +8,25 @@ interface Props<T extends string> {
   value: T
   options: { value: T; label: string }[]
   onChange: (value: T) => void
+  className?: string                       // sizing of the wrapper; defaults to sharing a row equally
 }
 
 // A short list picker styled like the Diary's book picker (BookPickerDropdown).
-export default function FilterDropdown<T extends string>({ label, value, options, onChange }: Props<T>) {
+export default function FilterDropdown<T extends string>({ label, value, options, onChange, className = 'flex-1' }: Props<T>) {
   const [isOpen, setIsOpen] = useState(false)
   const [highlighted, setHighlighted] = useState(-1)
+  const [openUp, setOpenUp] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const selected = options.find((o) => o.value === value)
 
   function open(next: boolean) {
+    if (next && ref.current) {
+      // Open upward when the list wouldn't fit below (the bottom tabs take ~80px).
+      const r = ref.current.getBoundingClientRect()
+      const need = Math.min(options.length * 44 + 20, 0.55 * window.innerHeight, 420)
+      const below = window.innerHeight - r.bottom - 88
+      setOpenUp(below < need && r.top - 60 > below)
+    }
     setIsOpen(next)
     setHighlighted(next ? options.findIndex((o) => o.value === value) : -1)
   }
@@ -46,7 +55,7 @@ export default function FilterDropdown<T extends string>({ label, value, options
   }
 
   return (
-    <div ref={ref} onKeyDown={onKeyDown} className="relative flex-1 min-w-0">
+    <div ref={ref} onKeyDown={onKeyDown} className={`relative min-w-0 ${className}`}>
       <button
         type="button"
         onClick={() => open(!isOpen)}
@@ -72,7 +81,7 @@ export default function FilterDropdown<T extends string>({ label, value, options
           aria-label={label}
           className="absolute left-0 right-0 overflow-y-auto p-1"
           style={{
-            top: 'calc(100% + 6px)',
+            ...(openUp ? { bottom: 'calc(100% + 6px)' } : { top: 'calc(100% + 6px)' }),
             maxHeight: 'min(420px, 55dvh)', // fits all 9 genre rows on most phones
             zIndex: 50,
             background: 'var(--color-card)',

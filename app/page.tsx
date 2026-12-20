@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Book, ReadingLog, DAY_NAMES, PointsTransaction } from '@/lib/types'
+import { Book, ReadingLog, DAY_NAMES, Reward } from '@/lib/types'
 import {
   todayLocal,
   getPagesReadOnDate,
@@ -15,8 +15,8 @@ import { greeting } from '@/lib/greeting'
 import StreakBadge from '@/components/StreakBadge'
 import WeekChart from '@/components/WeekChart'
 import CategoryIcon from '@/components/CategoryIcon'
-import FamilyGoalCard from '@/components/FamilyGoalCard'
-import PointsCard from '@/components/PointsCard'
+import FamilyGoalCard, { Goal } from '@/components/FamilyGoalCard'
+import PointsCard, { PointsSummary } from '@/components/PointsCard'
 import InProgressCard from '@/components/InProgressCard'
 import { Star, BarChart2, Flame, ChevronRight, ChevronLeft } from 'lucide-react'
 
@@ -26,25 +26,30 @@ export default function Dashboard() {
   const [logs, setLogs] = useState<ReadingLog[]>([])
   const [loading, setLoading] = useState(true)
   const [calMonthOffset, setCalMonthOffset] = useState(0)
-  const [points, setPoints] = useState<number | null>(null)
-  const [transactions, setTransactions] = useState<PointsTransaction[]>([])
+  const [summary, setSummary] = useState<PointsSummary | null>(null)
+  const [rewards, setRewards] = useState<Reward[]>([])
+  const [goal, setGoal] = useState<Goal | null>(null)
+  const [goalFailed, setGoalFailed] = useState(false)
+  const points = summary?.balance ?? null
 
   const today = todayLocal()
 
   const load = useCallback(async () => {
     if (!user) return
-    const [bRes, lRes, ptsRes] = await Promise.all([
+    // Everything the screen needs is requested at once. The points, shop and
+    // family-goal cards fill in as theirs arrive and don't hold the page back.
+    fetch(`/api/points?user_id=${user.id}&summary=1`).then((r) => (r.ok ? r.json() : null)).then((s) => s && setSummary(s)).catch(() => {})
+    fetch('/api/rewards').then((r) => (r.ok ? r.json() : [])).then(setRewards).catch(() => {})
+    fetch(`/api/family-goal?month=${todayLocal().slice(0, 7)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then(setGoal)
+      .catch(() => setGoalFailed(true))
+    const [bRes, lRes] = await Promise.all([
       fetch('/api/books'),
       fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
-      fetch(`/api/points?user_id=${user.id}`),
     ])
     setBooks(await bRes.json())
     setLogs(await lRes.json())
-    if (ptsRes.ok) {
-      const pts = await ptsRes.json()
-      setPoints(pts.balance)
-      setTransactions(pts.transactions)
-    }
     setLoading(false)
   }, [user])
 
@@ -166,9 +171,9 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {points !== null && <PointsCard balance={points} transactions={transactions} index={2} />}
+      {summary && <PointsCard summary={summary} rewards={rewards} index={2} />}
 
-      <FamilyGoalCard index={2} />
+      <FamilyGoalCard goal={goal} failed={goalFailed} index={2} />
 
       {/* Stats triplet — each a coloured sticker tile */}
       <div className="grid grid-cols-3 gap-3 mb-5">

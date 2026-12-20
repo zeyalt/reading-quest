@@ -40,6 +40,16 @@ export interface FamilySettings {
   family_goal_pages: number
   family_goal_reward: string | null
   points_start_date: string // YYYY-MM-DD
+  // Points for every 10 pages of a book; pages count from page_points_start.
+  page_points_base: number
+  page_points_challenge: number
+  page_points_start: string // YYYY-MM-DD
+}
+
+// A book a parent has tagged as a challenge for one reader.
+export interface BookChallenge {
+  user_id: string
+  book_id: string
 }
 
 export interface Reward {
@@ -51,7 +61,7 @@ export interface Reward {
   created_at: string
 }
 
-export type PointsKind = 'streak' | 'book' | 'redeem' | 'adjust'
+export type PointsKind = 'streak' | 'book' | 'redeem' | 'adjust' | 'pages'
 
 export interface PointsTransaction {
   id: string
