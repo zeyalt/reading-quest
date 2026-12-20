@@ -248,15 +248,15 @@ function PointsRules({ settings, setSettings, call, onDone }: { settings: Family
   const [main, setMain] = useState(String(settings.book_points_main))
   const [second, setSecond] = useState(String(settings.book_points_second))
   const [cap, setCap] = useState(settings.streak_cap == null ? '' : String(settings.streak_cap))
-  const [pageBase, setPageBase] = useState(String(settings.page_points_base))
   const [pageChallenge, setPageChallenge] = useState(String(settings.page_points_challenge))
+  const [pageEvery, setPageEvery] = useState(String(settings.page_points_every))
   const [busy, setBusy] = useState(false)
 
   async function save() {
     setBusy(true)
     const r = await call('/api/family-settings', 'PUT', {
       book_points_main: main, book_points_second: second, streak_cap: cap,
-      page_points_base: pageBase, page_points_challenge: pageChallenge,
+      page_points_challenge: pageChallenge, page_points_every: pageEvery,
     })
     setBusy(false)
     if (r.ok) { setSettings(r.data); onDone('Points rules saved') }
@@ -276,21 +276,24 @@ function PointsRules({ settings, setSettings, call, onDone }: { settings: Family
         </div>
       </div>
 
-      <p className="text-xs font-extrabold mb-1">Reading pages</p>
+      <p className="text-xs font-extrabold mb-1">Challenge books ★</p>
       <p className="text-[11px] mb-2" style={{ color: 'var(--color-muted)' }}>
-        Points for every 10 pages of a book, even if it isn&apos;t finished. Challenge books pay more; tag them from the star on each book in the Books tab. Counts from{' '}
+        Only books you tag as a challenge (the star on each book in the Books tab) earn page points, in any language. Points are paid for pages read after tagging, even if the book isn&apos;t finished. Only whole sets of pages count. Counts from{' '}
         {new Date(settings.page_points_start + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.
       </p>
-      <div className="grid grid-cols-2 gap-3 mb-4">
+      <div className="grid grid-cols-2 gap-3 mb-1">
         <div>
-          <label className={labelCls} style={labelStyle}>Regular book</label>
-          <input value={pageBase} onChange={(e) => setPageBase(e.target.value)} type="number" inputMode="numeric" className={`${inputCls} w-full`} style={inputStyle} />
+          <label className={labelCls} style={labelStyle}>Points</label>
+          <input value={pageChallenge} onChange={(e) => setPageChallenge(e.target.value)} type="number" inputMode="numeric" min={0} className={`${inputCls} w-full`} style={inputStyle} />
         </div>
         <div>
-          <label className={labelCls} style={labelStyle}>Challenge book ★</label>
-          <input value={pageChallenge} onChange={(e) => setPageChallenge(e.target.value)} type="number" inputMode="numeric" className={`${inputCls} w-full`} style={inputStyle} />
+          <label className={labelCls} style={labelStyle}>For every … pages</label>
+          <input value={pageEvery} onChange={(e) => setPageEvery(e.target.value)} type="number" inputMode="numeric" min={1} className={`${inputCls} w-full`} style={inputStyle} />
         </div>
       </div>
+      <p className="text-[11px] mb-4" style={{ color: 'var(--color-muted)' }}>
+        Now: {pageChallenge || 0} point{Number(pageChallenge) === 1 ? '' : 's'} for every {pageEvery || '…'} page{Number(pageEvery) === 1 ? '' : 's'}.
+      </p>
 
       <p className="text-xs font-extrabold mb-1">Streaks</p>
       <p className="text-[11px] mb-2" style={{ color: 'var(--color-muted)' }}>Day 1 earns 1, day 2 earns 2, day 3 earns 3… Missing a day starts over at 1.</p>

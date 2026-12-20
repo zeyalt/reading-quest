@@ -40,9 +40,10 @@ export interface FamilySettings {
   family_goal_pages: number
   family_goal_reward: string | null
   points_start_date: string // YYYY-MM-DD
-  // Points for every 10 pages of a book; pages count from page_points_start.
-  page_points_base: number
+  // Challenge books pay page_points_challenge points for every page_points_every
+  // pages read after tagging; pages count from page_points_start.
   page_points_challenge: number
+  page_points_every: number
   page_points_start: string // YYYY-MM-DD
 }
 
@@ -50,6 +51,7 @@ export interface FamilySettings {
 export interface BookChallenge {
   user_id: string
   book_id: string
+  from_page?: number // the reader's page when it was tagged
 }
 
 export interface Reward {

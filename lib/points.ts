@@ -102,23 +102,26 @@ export function findRaises(
   })
 }
 
-export const PAGE_BLOCK = 10
+type PageRules = Pick<FamilySettings, 'page_points_challenge' | 'page_points_every' | 'page_points_start'>
 
-type PageRules = Pick<FamilySettings, 'page_points_base' | 'page_points_challenge' | 'page_points_start'>
-
-// Points for pages read. Every 10-page block of a book (the last block ends at
-// the final page) pays once, the first time the reader's page reaches its end.
-// Keyed by book and block, not by day, so logging a day late, fixing a page
-// number, or re-reading can never pay a block twice. Blocks reached before
-// page_points_start earn nothing. A block pays the challenge rate if a parent
-// had tagged the book for this reader when it was first paid.
+// Points for pages read in challenge books, and only those: a parent tags a book
+// as a challenge for a reader, and from the page the reader was on at that
+// moment (`from`), every complete `page_points_every` pages earns
+// `page_points_challenge` points. With 1 point per 5 pages, 23 pages is 4 points.
+// A leftover stretch shorter than a full set pays nothing, and untagged books
+// earn no page points, in any language.
+//
+// Each set is keyed by the book and the page it ends on, not by day, so logging a
+// day late, fixing a page number, or re-reading can never pay a set twice. Sets
+// completed before page_points_start earn nothing.
 export function computePageEvents(
   logs: ReadingLog[],
   books: Book[],
-  challenged: Set<string>,
+  challenged: Map<string, number>, // book id → page the reader was on when tagged
   rules: PageRules,
 ): EarnedEvent[] {
   const events: EarnedEvent[] = []
+  const size = Math.max(1, rules.page_points_every)
   const logsByBook = new Map<string, ReadingLog[]>()
   for (const l of logs) {
     const arr = logsByBook.get(l.book_id)
@@ -127,23 +130,21 @@ export function computePageEvents(
   }
 
   for (const book of books) {
+    const from = challenged.get(book.id)
     const bookLogs = logsByBook.get(book.id)
-    if (!bookLogs || book.total_pages <= 0) continue
-    const challenge = challenged.has(book.id)
-    const amount = challenge ? rules.page_points_challenge : rules.page_points_base
-    const blocks = Math.ceil(book.total_pages / PAGE_BLOCK)
+    if (from === undefined || !bookLogs) continue
+    const sets = Math.floor((book.total_pages - from) / size)
     let reached = 0
     for (const l of [...bookLogs].sort((a, b) => a.date.localeCompare(b.date))) {
-      while (reached < blocks && Math.min((reached + 1) * PAGE_BLOCK, book.total_pages) <= l.current_page) {
+      while (reached < sets && from + (reached + 1) * size <= l.current_page) {
         reached++
         if (l.date < rules.page_points_start) continue
-        const from = (reached - 1) * PAGE_BLOCK + 1
-        const to = Math.min(reached * PAGE_BLOCK, book.total_pages)
+        const end = from + reached * size
         events.push({
-          ref_key: `pages:${book.id}:${reached}`,
-          amount,
+          ref_key: `pages:${book.id}:${end}`,
+          amount: rules.page_points_challenge,
           kind: 'pages',
-          description: `Read pages ${from}–${to} of “${book.title}”${challenge ? ' ★' : ''}`,
+          description: `Read pages ${end - size + 1}–${end} of “${book.title}” ★`,
         })
       }
     }
@@ -151,7 +152,7 @@ export function computePageEvents(
   return events.filter((e) => e.amount > 0)
 }
 
-// Each 10-page block is its own ledger row (so none can be paid twice), but a
+// Each set of pages is its own ledger row (so none can be paid twice), but a
 // day of reading would flood the history. Merge the rows for one book on one
 // day into a single line for display; the ledger itself is untouched.
 export function collapsePages<T extends { kind: PointsKind; ref_key: string | null; amount: number; description: string; created_at: string }>(rows: T[]): T[] {
@@ -190,8 +191,8 @@ export async function syncPoints(supabase: SupabaseClient, userId: string, chang
   if (err) throw new Error(err.message)
   const pageRules: PageRules = {
     // Defaults until the 2026-12-20 migration adds these columns.
-    page_points_base: settingsRes.data?.page_points_base ?? 1,
-    page_points_challenge: settingsRes.data?.page_points_challenge ?? 2,
+    page_points_challenge: settingsRes.data?.page_points_challenge ?? 1,
+    page_points_every: settingsRes.data?.page_points_every ?? 5,
     page_points_start: settingsRes.data?.page_points_start ?? '2026-12-20',
   }
 
@@ -199,8 +200,8 @@ export async function syncPoints(supabase: SupabaseClient, userId: string, chang
   // book points (for example if the migration has not been run yet).
   let pageRows: PointsTransaction[] = []
   try {
-    const tagged = await supabase.from('book_challenges').select('book_id').eq('user_id', userId)
-    const challenged = new Set<string>(tagged.error ? [] : (tagged.data ?? []).map((r) => r.book_id))
+    const tagged = await supabase.from('book_challenges').select('book_id, from_page').eq('user_id', userId)
+    const challenged = new Map<string, number>(tagged.error ? [] : (tagged.data ?? []).map((r) => [r.book_id, r.from_page ?? 0]))
     const pageEvents = computePageEvents(logsRes, booksRes.data ?? [], challenged, pageRules)
     if (pageEvents.length > 0) {
       const paid = await supabase

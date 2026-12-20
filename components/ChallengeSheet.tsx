@@ -101,7 +101,7 @@ export default function ChallengeSheet({ book, readers, challenges, onClose, onS
           </button>
         </div>
         <p className="text-xs mb-4" style={{ color: 'var(--color-muted)' }}>
-          Pages read in a challenge book earn extra points, even if the book isn&apos;t finished. Choose who it&apos;s a stretch for. It applies to pages read from now on.
+          Only challenge books earn points for pages read, even if the book isn&apos;t finished. Choose who it&apos;s a stretch for. It counts pages read after you save.
         </p>
 
         <div className="flex flex-col gap-2 mb-4">

@@ -269,9 +269,9 @@ function HowToEarnDialog({ rules, langs, onClose }: {
     },
     {
       kind: 'pages' as const,
-      title: 'Read pages',
-      points: `${rules.page_points_base} / ${rules.page_points_challenge} per 10 pages`,
-      detail: `Every 10 pages of a book earns ${rules.page_points_base} point${rules.page_points_base === 1 ? '' : 's'}, even if you don't finish it. Challenge books ★ earn ${rules.page_points_challenge}. Counts from ${new Date(rules.page_points_start + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.`,
+      title: 'Challenge books ★',
+      points: `${rules.page_points_challenge} per ${rules.page_points_every} pages`,
+      detail: `When a parent marks a book as a challenge, you earn ${rules.page_points_challenge} point${rules.page_points_challenge === 1 ? '' : 's'} for every ${rules.page_points_every} pages you read in it, even if you don't finish it. Only whole sets count, so 23 pages is ${Math.floor(23 / rules.page_points_every) * rules.page_points_challenge} point${Math.floor(23 / rules.page_points_every) * rules.page_points_challenge === 1 ? '' : 's'}. Pages read before it was marked don't count.`,
     },
     {
       kind: 'adjust' as const,

@@ -40,8 +40,8 @@ export function toPublicSettings(row: Awaited<ReturnType<typeof getSettingsRow>>
     family_goal_reward: row.family_goal_reward,
     points_start_date: row.points_start_date,
     // Fall back to the defaults until the 2026-12-20 migration has been run.
-    page_points_base: row.page_points_base ?? 1,
-    page_points_challenge: row.page_points_challenge ?? 2,
+    page_points_challenge: row.page_points_challenge ?? 1,
+    page_points_every: row.page_points_every ?? 5,
     page_points_start: row.page_points_start ?? '2026-12-20',
   }
 }
