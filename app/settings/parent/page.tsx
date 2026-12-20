@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ChevronLeft, Lock, Gift, Star, Users, Sparkles, KeyRound, Trash2, Plus, Eye, EyeOff, Check, Search, Mountain } from 'lucide-react'
-import type { Book, BookChallenge, FamilySettings, ReadingLog, Reward, User } from '@/lib/types'
-import FilterDropdown from '@/components/FilterDropdown'
+import { ChevronLeft, Lock, Gift, Star, Users, Sparkles, KeyRound, Trash2, Plus, Eye, EyeOff, Check } from 'lucide-react'
+import type { FamilySettings, Reward, User } from '@/lib/types'
 import PinPad from '@/components/PinPad'
 import Toast from '@/components/Toast'
 
@@ -73,7 +72,6 @@ export default function ParentAreaPage() {
         <>
           <RewardsEditor rewards={rewards} setRewards={setRewards} call={call} onDone={setToast} />
           <PointsRules settings={settings} setSettings={setSettings} call={call} onDone={setToast} />
-          <ChallengeBooks users={users} call={call} onDone={setToast} />
           <FamilyGoal settings={settings} setSettings={setSettings} call={call} onDone={setToast} />
           <AdjustPoints users={users} call={call} onDone={setToast} />
           <ChangePin call={call} onChanged={(p) => { setPin(p); setToast('PIN changed') }} />
@@ -280,7 +278,7 @@ function PointsRules({ settings, setSettings, call, onDone }: { settings: Family
 
       <p className="text-xs font-extrabold mb-1">Reading pages</p>
       <p className="text-[11px] mb-2" style={{ color: 'var(--color-muted)' }}>
-        Points for every 10 pages of a book, even if it isn&apos;t finished. Challenge books (tag them below) pay more. Counts from{' '}
+        Points for every 10 pages of a book, even if it isn&apos;t finished. Challenge books pay more; tag them from the star on each book in the Books tab. Counts from{' '}
         {new Date(settings.page_points_start + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.
       </p>
       <div className="grid grid-cols-2 gap-3 mb-4">
@@ -299,115 +297,6 @@ function PointsRules({ settings, setSettings, call, onDone }: { settings: Family
       <label className={labelCls} style={labelStyle}>Max points per day (blank = no cap)</label>
       <input value={cap} onChange={(e) => setCap(e.target.value)} type="number" inputMode="numeric" placeholder="No cap" className={`${inputCls} w-full mb-4`} style={inputStyle} />
       <SaveButton onClick={save} busy={busy} />
-    </Section>
-  )
-}
-
-// ---------------------------------------------------------- challenge books
-// A parent tags the books that are a stretch for a particular reader. Pages read
-// in those books earn the challenge rate (see Points Rules).
-function ChallengeBooks({ users, call, onDone }: { users: User[]; call: Call; onDone: (m: string) => void }) {
-  const [books, setBooks] = useState<Book[]>([])
-  const [tagged, setTagged] = useState<BookChallenge[]>([])
-  const [logs, setLogs] = useState<ReadingLog[]>([])
-  const [readerId, setReaderId] = useState('')
-  const [query, setQuery] = useState('')
-  const [busy, setBusy] = useState<string | null>(null)
-
-  useEffect(() => {
-    Promise.all([fetch('/api/books').then((r) => r.json()), fetch('/api/challenges').then((r) => r.json())])
-      .then(([b, c]) => { setBooks(b); setTagged(c) })
-  }, [])
-  useEffect(() => { if (!readerId && users[0]) setReaderId(users[0].id) }, [users, readerId])
-  useEffect(() => {
-    if (!readerId) return
-    fetch(`/api/reading-log?user_id=${readerId}&limit=1000`).then((r) => r.json()).then(setLogs)
-  }, [readerId])
-
-  const mine = new Set(tagged.filter((t) => t.user_id === readerId).map((t) => t.book_id))
-  const lastPage = new Map<string, { page: number; date: string }>()
-  for (const l of [...logs].sort((a, b) => a.date.localeCompare(b.date))) lastPage.set(l.book_id, { page: l.current_page, date: l.date })
-  const inProgress = (b: Book) => { const p = lastPage.get(b.id); return !!p && p.page > 0 && p.page < b.total_pages }
-
-  const q = query.trim().toLowerCase()
-  const matches = books.filter((b) => !q || b.title.toLowerCase().includes(q) || (b.author ?? '').toLowerCase().includes(q))
-  // Tagged books first, then books being read (latest first), then A to Z.
-  const rank = (b: Book) => (mine.has(b.id) ? 0 : inProgress(b) ? 1 : 2)
-  matches.sort((a, b) =>
-    rank(a) - rank(b) ||
-    (rank(a) === 1 ? (lastPage.get(b.id)!.date).localeCompare(lastPage.get(a.id)!.date) : 0) ||
-    a.title.localeCompare(b.title, 'en', { numeric: true }))
-  const shown = q ? matches.slice(0, 60) : matches.filter((b) => rank(b) < 2)
-
-  async function toggle(book: Book) {
-    const challenge = !mine.has(book.id)
-    setBusy(book.id)
-    const r = await call('/api/challenges', 'PUT', { user_id: readerId, book_id: book.id, challenge })
-    setBusy(null)
-    if (!r.ok) return
-    setTagged((prev) => challenge
-      ? [...prev, { user_id: readerId, book_id: book.id }]
-      : prev.filter((t) => !(t.user_id === readerId && t.book_id === book.id)))
-    onDone(challenge ? `★ ${book.title} is now a challenge` : `${book.title} is no longer a challenge`)
-  }
-
-  const reader = users.find((u) => u.id === readerId)
-  return (
-    <Section i={2} Icon={Mountain} title="Challenge Books" c="var(--candy-orange)" ink="var(--candy-orange-ink)">
-      <p className="text-[11px] mb-3" style={{ color: 'var(--color-muted)' }}>
-        Tag books that are a stretch for a reader. Pages read in them earn more points, even if the book isn&apos;t finished. A book is only a challenge for the reader you pick, and it applies to pages read from now on.
-      </p>
-      <div className="flex mb-2">
-        <FilterDropdown<string>
-          label="Reader"
-          value={readerId}
-          onChange={setReaderId}
-          options={users.map((u) => ({ value: u.id, label: `${u.avatar_emoji} ${u.name}` }))}
-        />
-      </div>
-      <div className="relative mb-2">
-        <Search size={16} color="var(--color-muted)" className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search any book to tag it…"
-          aria-label="Search books"
-          className={`${inputCls} w-full pl-9`}
-          style={inputStyle}
-        />
-      </div>
-      <p className="text-xs font-bold mb-2" style={{ color: 'var(--color-muted)' }}>
-        {q ? `${matches.length} match${matches.length === 1 ? '' : 'es'}` : `${reader?.name ?? 'Reader'}: ${mine.size} challenge ${mine.size === 1 ? 'book' : 'books'} · showing books being read`}
-      </p>
-      <div className="flex flex-col gap-2">
-        {shown.length === 0 && (
-          <p className="text-sm" style={{ color: 'var(--color-muted)' }}>{q ? 'No books match.' : 'Nothing being read yet. Search to tag a book.'}</p>
-        )}
-        {shown.map((b) => {
-          const on = mine.has(b.id)
-          const p = lastPage.get(b.id)
-          return (
-            <div key={b.id} className="flex items-center gap-2 rounded-xl px-3 py-2" style={{ background: 'var(--color-bg)', border: '2px solid var(--color-surface)' }}>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold leading-snug">{b.title}</p>
-                <p className="text-[11px]" style={{ color: 'var(--color-muted)' }}>
-                  {p && p.page > 0 ? `p.${p.page} of ${b.total_pages}` : `${b.total_pages} pages`}
-                </p>
-              </div>
-              <button
-                onClick={() => toggle(b)}
-                disabled={busy === b.id}
-                aria-pressed={on}
-                aria-label={`${on ? 'Remove challenge tag from' : 'Tag as challenge:'} ${b.title}`}
-                className="flex-shrink-0 flex items-center justify-center gap-1 rounded-xl px-3 text-sm font-extrabold disabled:opacity-50"
-                style={{ minHeight: 44, minWidth: 96, background: on ? 'var(--candy-orange)' : 'var(--color-surface)', color: on ? '#FFFFFF' : 'var(--color-text)', border: on ? '2px solid var(--ink)' : '2px solid transparent' }}
-              >
-                <Star size={14} fill={on ? 'currentColor' : 'none'} /> {on ? 'Challenge' : 'Tag'}
-              </button>
-            </div>
-          )
-        })}
-      </div>
     </Section>
   )
 }

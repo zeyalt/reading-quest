@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Pencil, Trash2, Plus, Check, X, Camera, BookOpen, Search, ChevronLeft, ChevronRight, List, Library } from 'lucide-react'
-import { Book, ReadingLog, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, categoryOf } from '@/lib/types'
+import { Pencil, Trash2, Plus, Check, X, Camera, BookOpen, Search, ChevronLeft, ChevronRight, List, Library, Star } from 'lucide-react'
+import { Book, BookChallenge, User, ReadingLog, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, categoryOf } from '@/lib/types'
 import { useUser } from '@/components/UserContext'
 import ProgressBar from '@/components/ProgressBar'
 import FilterDropdown from '@/components/FilterDropdown'
 import ShelfView from '@/components/ShelfView'
+import ChallengeSheet, { ChallengeChips, ChallengeChange, saveChallenges } from '@/components/ChallengeSheet'
+import PinPad from '@/components/PinPad'
 import Toast from '@/components/Toast'
 import { getCurrentPage, progressPercent, todayLocal } from '@/lib/utils'
 
@@ -17,6 +19,7 @@ type BookForm = {
   total_pages: string
   category: Category
   language: Language
+  challengeFor: string[] // reader ids this book is a challenge for
 }
 
 const emptyForm = (): BookForm => ({
@@ -25,6 +28,7 @@ const emptyForm = (): BookForm => ({
   total_pages: '',
   category: 'Picture Books',
   language: 'English',
+  challengeFor: [],
 })
 
 type PagesBucket = 'Any' | 'Under 50' | '50–100' | '100–200' | '200–500' | '500+'
@@ -57,7 +61,12 @@ export default function BooksPage() {
   const { user } = useUser()
   const [books, setBooks] = useState<Book[]>([])
   const [logs, setLogs] = useState<ReadingLog[]>([])
-  const [challengeIds, setChallengeIds] = useState<Set<string>>(new Set()) // this reader's challenge books
+  const [readers, setReaders] = useState<User[]>([])
+  const [challenges, setChallenges] = useState<BookChallenge[]>([])
+  const [sheetBook, setSheetBook] = useState<Book | null>(null)
+  const [pinFor, setPinFor] = useState<((pin: string) => void) | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const challengeIds = new Set(challenges.filter((c) => c.user_id === user?.id).map((c) => c.book_id)) // this reader's
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [form, setForm] = useState<BookForm>(emptyForm())
@@ -106,14 +115,16 @@ export default function BooksPage() {
 
   async function load() {
     if (!user) return
-    const [bRes, lRes, cRes] = await Promise.all([
+    const [bRes, lRes, cRes, uRes] = await Promise.all([
       fetch('/api/books'),
       fetch(`/api/reading-log?user_id=${user.id}&limit=1000`),
       fetch('/api/challenges'),
+      fetch('/api/users'),
     ])
     setBooks(await bRes.json())
     setLogs(await lRes.json())
-    if (cRes.ok) setChallengeIds(new Set(((await cRes.json()) as { user_id: string; book_id: string }[]).filter((t) => t.user_id === user.id).map((t) => t.book_id)))
+    if (cRes.ok) setChallenges(await cRes.json())
+    if (uRes.ok) setReaders(await uRes.json())
     setLoading(false)
   }
 
@@ -132,8 +143,14 @@ export default function BooksPage() {
     setPage(1)
   }, [search, genreFilter, langFilter, pagesFilter, sortBy])
 
-  async function handleAdd() {
+  // Tagging a challenge needs the parent PIN, so ask for it before adding.
+  function handleAdd(pin?: string) {
     if (!form.title.trim() || !form.total_pages) { setError('Title and page count are required.'); return }
+    if (form.challengeFor.length > 0 && !pin) { setPinFor(() => (p: string) => addBook(p)); return }
+    addBook(pin)
+  }
+
+  async function addBook(pin?: string) {
     setSaving(true)
     setError('')
     const res = await fetch('/api/books', {
@@ -148,8 +165,14 @@ export default function BooksPage() {
         cover_color: CATEGORY_COLORS[form.category],
       }),
     })
-    if (res.ok) { setForm(emptyForm()); setShowAdd(false); await load() }
-    else setError('Failed to add book.')
+    if (res.ok) {
+      const created: Book = await res.json()
+      if (pin && form.challengeFor.length > 0) {
+        const err = await saveChallenges(form.challengeFor.map((user_id) => ({ user_id, book_id: created.id, challenge: true })), pin)
+        setToast(err ? `Book added, but the challenge tag didn't save: ${err}` : '★ Added as a challenge book')
+      }
+      setForm(emptyForm()); setShowAdd(false); await load()
+    } else setError('Failed to add book.')
     setSaving(false)
   }
 
@@ -347,6 +370,7 @@ export default function BooksPage() {
                 options={LANGUAGES.map((l) => ({ value: l, label: l }))}
               />
             </div>
+            <ChallengeChips readers={readers} selected={form.challengeFor} onChange={(challengeFor) => setForm((f) => ({ ...f, challengeFor }))} />
             {error && <p className="text-xs font-bold" style={{ color: 'var(--error-fg)' }}>{error}</p>}
             <div className="flex gap-2 mt-1">
               <button onClick={() => { setShowAdd(false); setError('') }}
@@ -354,7 +378,7 @@ export default function BooksPage() {
                 style={{ background: 'var(--color-surface)', color: 'var(--color-text)' }}>
                 <X size={14} /> Cancel
               </button>
-              <button onClick={handleAdd} disabled={saving}
+              <button onClick={() => handleAdd()} disabled={saving}
                 className="sticker-sm sticker-press flex-1 flex items-center justify-center gap-1.5 py-2.5 font-extrabold text-sm text-white"
                 style={{ background: 'var(--candy-teal)' }}>
                 <Check size={14} /> {saving ? 'Adding…' : 'Add Book'}
@@ -436,7 +460,7 @@ export default function BooksPage() {
       )}
 
       {shelf && books.length > 0 && (
-        <ShelfView books={books} search={search} language={langFilter} onLanguageChange={setLangFilter} />
+        <ShelfView books={books} readers={readers} challenges={challenges} onChallenge={setSheetBook} search={search} language={langFilter} onLanguageChange={setLangFilter} />
       )}
 
       {/* Pagination — only when the filtered list spans more than one page */}
@@ -524,6 +548,13 @@ export default function BooksPage() {
                     ) : (
                       <div className="flex gap-1 flex-shrink-0">
                         <button
+                          onClick={() => setSheetBook(book)}
+                          className="p-1.5 rounded-lg hover:opacity-70 transition-opacity flex items-center justify-center"
+                          aria-label={`Challenge book settings for ${book.title}`}
+                        >
+                          <Star size={15} color="var(--candy-orange)" fill={challengeIds.has(book.id) ? 'var(--candy-orange)' : 'none'} />
+                        </button>
+                        <button
                           onClick={() => startEdit(book)}
                           className="p-1.5 rounded-lg hover:opacity-70 transition-opacity flex items-center justify-center"
                           aria-label="Edit page"
@@ -605,6 +636,32 @@ export default function BooksPage() {
           </button>
         </div>
       )}
+
+      {sheetBook && (
+        <ChallengeSheet
+          book={sheetBook}
+          readers={readers}
+          challenges={challenges}
+          onClose={() => setSheetBook(null)}
+          onSaved={(changes: ChallengeChange[]) => {
+            setChallenges((prev) => [
+              ...prev.filter((c) => !changes.some((x) => x.user_id === c.user_id && x.book_id === c.book_id)),
+              ...changes.filter((x) => x.challenge).map(({ user_id, book_id }) => ({ user_id, book_id })),
+            ])
+            setToast(`Saved: ${sheetBook.title}`)
+            setSheetBook(null)
+          }}
+        />
+      )}
+      {pinFor && (
+        <PinPad
+          title="Parent PIN needed"
+          subtitle="Confirm this as a challenge book."
+          onSuccess={(pin) => { const go = pinFor; setPinFor(null); go(pin) }}
+          onClose={() => setPinFor(null)}
+        />
+      )}
+      {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
 
       {pendingDelete && (
         <Toast

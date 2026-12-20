@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language } from '@/lib/types'
+import { CATEGORIES, CATEGORY_COLORS, LANGUAGES, Category, Language, User } from '@/lib/types'
 import { toIsbn13 } from '@/lib/isbn'
 import FilterDropdown from '@/components/FilterDropdown'
+import PinPad from '@/components/PinPad'
+import { ChallengeChips, saveChallenges } from '@/components/ChallengeSheet'
 import type { IsbnLookup } from '@/app/api/lookup-isbn/route'
 import { AlertCircle, Barcode, BookOpen, Camera, CheckCircle2, ChevronLeft, Flashlight, Search } from 'lucide-react'
 
@@ -115,6 +117,13 @@ export default function AddIsbnPage() {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [added, setAdded] = useState<string[]>([])
+  const [readers, setReaders] = useState<User[]>([])
+  const [challengeFor, setChallengeFor] = useState<string[]>([])
+  const [askPin, setAskPin] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/users').then((r) => (r.ok ? r.json() : [])).then(setReaders).catch(() => {})
+  }, [])
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop())
@@ -236,10 +245,17 @@ export default function AddIsbnPage() {
     await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] }).then(() => setTorchOn(next)).catch(() => {})
   }
 
-  async function addBook() {
+  // Tagging a challenge needs the parent PIN, so ask for it before adding.
+  function startAdd() {
     if (!draft) return
     if (!draft.title.trim()) { setError('Please enter a title.'); return }
     if (draft.total_pages === '' || draft.total_pages <= 0) { setError('Please enter the number of pages.'); return }
+    if (challengeFor.length > 0) setAskPin(true)
+    else addBook()
+  }
+
+  async function addBook(pin?: string) {
+    if (!draft) return
     setSaving(true)
     setError('')
     const res = await fetch('/api/books', {
@@ -261,12 +277,18 @@ export default function AddIsbnPage() {
       setError(err?.error ?? `HTTP ${res.status}`)
       return
     }
-    setAdded((a) => [draft.title.trim(), ...a])
+    if (pin && challengeFor.length > 0) {
+      const created = await res.json().catch(() => null)
+      const err = created?.id ? await saveChallenges(challengeFor.map((user_id) => ({ user_id, book_id: created.id, challenge: true })), pin) : 'no book id'
+      if (err) setError(`Book added, but the challenge tag didn't save: ${err}`)
+    }
+    setAdded((a) => [draft.title.trim() + (challengeFor.length > 0 ? ' ★' : ''), ...a])
     scanNext()
   }
 
   function scanNext() {
     setDraft(null)
+    setChallengeFor([])
     setTyped('')
     setError('')
     setCameraError('')
@@ -447,13 +469,17 @@ export default function AddIsbnPage() {
             </div>
           </div>
 
+          <div className="mt-3">
+            <ChallengeChips readers={readers} selected={challengeFor} onChange={setChallengeFor} />
+          </div>
+
           {error && (
             <div className="rounded-xl p-3 mt-3 font-bold text-sm" style={{ background: 'var(--error-bg)', color: 'var(--error-fg)' }}>{error}</div>
           )}
 
           <div className="flex gap-2 mt-4">
             <button
-              onClick={addBook}
+              onClick={startAdd}
               disabled={saving || !!draft.existing}
               className="sticker sticker-press flex-[2] py-3 font-extrabold text-white disabled:opacity-50"
               style={{ background: 'var(--candy-teal)' }}
@@ -465,6 +491,14 @@ export default function AddIsbnPage() {
             </button>
           </div>
         </div>
+      )}
+      {askPin && (
+        <PinPad
+          title="Parent PIN needed"
+          subtitle="Confirm this as a challenge book."
+          onSuccess={(pin) => { setAskPin(false); addBook(pin) }}
+          onClose={() => setAskPin(false)}
+        />
       )}
     </div>
   )

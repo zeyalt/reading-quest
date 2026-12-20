@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { X } from 'lucide-react'
+import { Star, X } from 'lucide-react'
 import FilterDropdown from '@/components/FilterDropdown'
-import { Book, ReadingLog, User, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Language, categoryOf } from '@/lib/types'
+import { Book, BookChallenge, ReadingLog, User, CATEGORIES, CATEGORY_COLORS, LANGUAGES, Language, categoryOf } from '@/lib/types'
 
 interface Props {
   books: Book[]
+  readers: User[]
+  challenges: BookChallenge[]
+  onChallenge: (book: Book) => void
   search: string
   language: Language | 'All'
   onLanguageChange: (l: Language | 'All') => void
@@ -26,34 +29,30 @@ function textOn(hex: string): string {
 // The library as a bookcase: one shelf per genre, scrolled up and down, with
 // each shelf swiped left and right. On a shelf, books being read come first
 // (most recently read at the front), then the rest A–Z so series stay together.
-export default function ShelfView({ books, search, language, onLanguageChange }: Props) {
-  const [readers, setReaders] = useState<User[]>([])
+export default function ShelfView({ books, readers, challenges: tagged, onChallenge, search, language, onLanguageChange }: Props) {
   const [progress, setProgress] = useState<Progress | null>(null)
   const [who, setWho] = useState<string>('all')
   const [selected, setSelected] = useState<Book | null>(null)
   const [readingOnly, setReadingOnly] = useState(false)
-  const [challenges, setChallenges] = useState<Set<string>>(new Set()) // 'userId:bookId'
+  const challenges = new Set(tagged.map((t) => `${t.user_id}:${t.book_id}`)) // 'userId:bookId'
 
   useEffect(() => {
+    if (readers.length === 0) return
     let cancelled = false
     ;(async () => {
-      const [users, tagged]: [User[], { user_id: string; book_id: string }[]] = await Promise.all([
-        fetch('/api/users').then((r) => r.json()),
-        fetch('/api/challenges').then((r) => r.json()).catch(() => []),
-      ])
       const logs: ReadingLog[][] = await Promise.all(
-        users.map((u) => fetch(`/api/reading-log?user_id=${u.id}&limit=1000`).then((r) => r.json())),
+        readers.map((u) => fetch(`/api/reading-log?user_id=${u.id}&limit=1000`).then((r) => r.json())),
       )
       const map: Progress = {}
-      users.forEach((u, i) => {
+      readers.forEach((u, i) => {
         for (const l of [...logs[i]].sort((a, b) => a.date.localeCompare(b.date))) {
           ;(map[l.book_id] ??= {})[u.id] = { page: l.current_page, date: l.date }
         }
       })
-      if (!cancelled) { setReaders(users); setProgress(map); setChallenges(new Set(tagged.map((t) => `${t.user_id}:${t.book_id}`))) }
+      if (!cancelled) setProgress(map)
     })()
     return () => { cancelled = true }
-  }, [])
+  }, [readers])
 
   if (!progress) return <div className="skeleton h-96 w-full rounded-2xl" />
 
@@ -239,9 +238,18 @@ export default function ShelfView({ books, search, language, onLanguageChange }:
               })}
             </div>
 
-            <Link href="/diary" className="sticker-sm sticker-press flex items-center justify-center w-full h-11 font-extrabold text-white" style={{ background: 'var(--color-primary)' }}>
-              Log reading in Diary
-            </Link>
+            <div className="flex flex-col gap-2">
+              <Link href="/diary" className="sticker-sm sticker-press flex items-center justify-center w-full h-11 font-extrabold text-white" style={{ background: 'var(--color-primary)' }}>
+                Log reading in Diary
+              </Link>
+              <button
+                onClick={() => { const b = selected; setSelected(null); onChallenge(b) }}
+                className="sticker-sm sticker-press flex items-center justify-center gap-1.5 w-full h-11 font-extrabold"
+                style={{ background: 'var(--color-surface)', color: 'var(--color-text)' }}
+              >
+                <Star size={15} /> Challenge book…
+              </button>
+            </div>
           </div>
         </div>
       )}
