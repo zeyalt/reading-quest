@@ -34,5 +34,11 @@ export async function POST(req: NextRequest) {
     .select()
     .single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ transaction: data, balance: balance - reward.cost }, { status: 201 })
+  // Two quick taps could both pass the check above; if that overspent, undo this one.
+  const after = await getBalance(supabase, user_id)
+  if (after < 0) {
+    await supabase.from('points_transactions').delete().eq('id', data.id)
+    return NextResponse.json({ error: `Not enough points (${balance} / ${reward.cost})` }, { status: 400 })
+  }
+  return NextResponse.json({ transaction: data, balance: after }, { status: 201 })
 }

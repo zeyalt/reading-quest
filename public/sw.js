@@ -12,7 +12,7 @@
 //
 // CACHE_NAME is bumped on every deploy that changes runtime behaviour so the
 // activate handler can clear stale precaches.
-const CACHE_NAME = 'reading-quest-v5'
+const CACHE_NAME = 'reading-quest-v6'
 const SHELL = ['/', '/diary', '/books', '/manifest.json']
 
 self.addEventListener('install', (e) => {
@@ -77,6 +77,6 @@ self.addEventListener('fetch', (e) => {
         }
         return res
       })
-      .catch(() => caches.match(e.request) || new Response('Offline', { status: 503 })),
+      .catch(() => caches.match(e.request).then((hit) => hit || new Response('Offline', { status: 503 }))),
   )
 })

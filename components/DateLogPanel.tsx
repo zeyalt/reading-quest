@@ -127,7 +127,7 @@ export default function DateLogPanel({ userId, date, books, logs, onChanged }: P
   }
 
   async function deleteLog(bookId: string) {
-    if (!confirm('Remove this log entry?')) return
+    if (!confirm('Remove this log entry? Points it earned will be removed too.')) return
     setBusy(bookId)
     setError('')
     const res = await fetch('/api/reading-log', {
@@ -141,7 +141,9 @@ export default function DateLogPanel({ userId, date, books, logs, onChanged }: P
       setError(e?.error ?? 'Delete failed')
       return
     }
-    celebrate((await res.json().catch(() => null))?.awarded)
+    const body = await res.json().catch(() => null)
+    if (body?.removed > 0) setToast(`−${body.removed} ⭐ points removed with this entry`)
+    else celebrate(body?.awarded)
     onChanged()
   }
 

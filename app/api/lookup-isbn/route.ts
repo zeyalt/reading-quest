@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
   if (!isbn) return NextResponse.json({ error: 'That is not a valid ISBN.' }, { status: 400 })
 
   const supabase = createServiceClient()
-  const { data: existing } = await supabase.from('books').select('id, title').eq('isbn', isbn).maybeSingle()
+  const { data: existing } = await supabase.from('books').select('id, title').eq('isbn', isbn).eq('is_active', true).maybeSingle()
 
   // ISBN prefixes for mainland China, Taiwan and Hong Kong publishers.
   // Catalogues often romanise these titles and drop the language.
@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
   // Books added before ISBNs were stored can only be matched by title.
   let match = existing ?? null
   if (!match && found) {
-    const { data: all } = await supabase.from('books').select('id, title')
+    const { data: all } = await supabase.from('books').select('id, title').eq('is_active', true)
     const key = found.title.toLowerCase().trim()
     match = (all ?? []).find((b) => b.title.toLowerCase().trim() === key) ?? null
   }

@@ -64,7 +64,7 @@ export default function BooksPage() {
   const [readers, setReaders] = useState<User[]>([])
   const [challenges, setChallenges] = useState<BookChallenge[]>([])
   const [sheetBook, setSheetBook] = useState<Book | null>(null)
-  const [pinFor, setPinFor] = useState<((pin: string) => void) | null>(null)
+  const [pinFor, setPinFor] = useState<{ subtitle: string; run: (pin: string) => void } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const challengeIds = new Set(challenges.filter((c) => c.user_id === user?.id).map((c) => c.book_id)) // this reader's
   const [loading, setLoading] = useState(true)
@@ -80,9 +80,9 @@ export default function BooksPage() {
   // Deferred delete: when a book is removed we hide it immediately and show an
   // undo toast. The real API DELETE only fires when the toast is dismissed
   // (no undo). Undo restores the row to its original position with no API call.
-  const [pendingDelete, setPendingDelete] = useState<{ book: Book; index: number } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{ book: Book; index: number; pin: string } | null>(null)
   // Tracks the toast-owner's settle so an unmount mid-flight still commits.
-  const pendingRef = useRef<{ book: Book; index: number } | null>(null)
+  const pendingRef = useRef<{ book: Book; index: number; pin: string } | null>(null)
   pendingRef.current = pendingDelete
 
   // List (browse and edit) or shelf (bookcase). Remembered on this device.
@@ -146,7 +146,7 @@ export default function BooksPage() {
   // Tagging a challenge needs the parent PIN, so ask for it before adding.
   function handleAdd(pin?: string) {
     if (!form.title.trim() || !form.total_pages) { setError('Title and page count are required.'); return }
-    if (form.challengeFor.length > 0 && !pin) { setPinFor(() => (p: string) => addBook(p)); return }
+    if (form.challengeFor.length > 0 && !pin) { setPinFor({ subtitle: 'Confirm this as a challenge book.', run: (p) => addBook(p) }); return }
     addBook(pin)
   }
 
@@ -176,7 +176,7 @@ export default function BooksPage() {
     setSaving(false)
   }
 
-  function handleDelete(bookId: string) {
+  function handleDelete(bookId: string, pin: string) {
     const index = books.findIndex((bk) => bk.id === bookId)
     if (index === -1) return
     const book = books[index]
@@ -187,7 +187,7 @@ export default function BooksPage() {
 
     setBooks((b) => b.filter((bk) => bk.id !== bookId))
     if (editingId === bookId) setEditingId(null)
-    setPendingDelete({ book, index })
+    setPendingDelete({ book, index, pin })
   }
 
   // Fire the real API DELETE for the currently pending book and clear it.
@@ -195,7 +195,7 @@ export default function BooksPage() {
     const pending = pendingRef.current
     if (!pending) return
     setPendingDelete(null)
-    fetch(`/api/books/${pending.book.id}`, { method: 'DELETE' }).catch(() => {
+    const restore = (why: string) => {
       // On failure, put the book back so the user isn't silently misled.
       setBooks((b) => {
         if (b.some((bk) => bk.id === pending.book.id)) return b
@@ -203,8 +203,17 @@ export default function BooksPage() {
         next.splice(Math.min(pending.index, next.length), 0, pending.book)
         return next
       })
-      setError('Could not delete the book. It has been restored.')
+      setToast(why)
+    }
+    fetch(`/api/books/${pending.book.id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: pending.pin }),
     })
+      .then(async (res) => {
+        if (!res.ok) restore((await res.json().catch(() => null))?.error ?? 'Could not delete the book. It has been restored.')
+      })
+      .catch(() => restore('Could not delete the book. It has been restored.'))
   }
 
   function undoPendingDelete() {
@@ -562,7 +571,7 @@ export default function BooksPage() {
                           <Pencil size={15} color="var(--color-primary)" />
                         </button>
                         <button
-                          onClick={() => handleDelete(book.id)}
+                          onClick={() => setPinFor({ subtitle: `Delete “${book.title}” and the points it earned.`, run: (pin) => handleDelete(book.id, pin) })}
                           className="p-1.5 rounded-lg hover:opacity-70 text-red-600 transition-opacity flex items-center justify-center"
                           aria-label="Delete book"
                         >
@@ -656,8 +665,8 @@ export default function BooksPage() {
       {pinFor && (
         <PinPad
           title="Parent PIN needed"
-          subtitle="Confirm this as a challenge book."
-          onSuccess={(pin) => { const go = pinFor; setPinFor(null); go(pin) }}
+          subtitle={pinFor.subtitle}
+          onSuccess={(pin) => { const go = pinFor; setPinFor(null); go.run(pin) }}
           onClose={() => setPinFor(null)}
         />
       )}

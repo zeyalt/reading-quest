@@ -254,3 +254,115 @@ export async function getBalance(supabase: SupabaseClient, userId: string): Prom
     supabase.from('points_transactions').select('amount').eq('user_id', userId).order('created_at').order('id').range(from, to))
   return rows.reduce((s, r) => s + r.amount, 0)
 }
+
+// ---- Deleting a book --------------------------------------------------------
+
+type PaidRow = Pick<PointsTransaction, 'id' | 'ref_key' | 'amount' | 'description'>
+
+// Which paid streak days no longer hold up. A day is removed if nothing qualifies
+// on it any more, and lowered if a removed day shortened the run before it.
+// Only days on or after `since` are looked at, and points are never raised here.
+export function planStreakCleanup(expected: EarnedEvent[], paid: PaidRow[], since: string) {
+  const want = new Map(expected.filter((e) => e.kind === 'streak').map((e) => [e.ref_key, e]))
+  const remove: string[] = []
+  const lower: { id: string; amount: number; description: string }[] = []
+  for (const t of paid) {
+    if (!t.ref_key?.startsWith('streak:') || t.ref_key.slice('streak:'.length) < since) continue
+    const e = want.get(t.ref_key)
+    if (!e) remove.push(t.id)
+    else if (e.amount < t.amount) lower.push({ id: t.id, amount: e.amount, description: e.description })
+  }
+  return { remove, lower }
+}
+
+const inChunks = async (ids: string[], run: (chunk: string[]) => PromiseLike<{ error: { message: string } | null }>) => {
+  for (let i = 0; i < ids.length; i += 100) {
+    const { error } = await run(ids.slice(i, i + 100))
+    if (error) throw new Error(error.message)
+  }
+}
+
+// Everything that came from a book goes when the book is deleted: its finish and
+// page points, its challenge tags and its reading entries. Then each affected
+// reader's streak is re-checked from the day it started, because a streak day
+// that rested only on this book no longer exists. With dryRun it changes nothing
+// and only reports what it would do.
+export async function purgeBook(supabase: SupabaseClient, bookId: string, opts: { dryRun?: boolean } = {}) {
+  const [rows, logs] = await Promise.all([
+    selectAll<PointsTransaction>((from, to) =>
+      supabase.from('points_transactions').select('*')
+        .or(`ref_key.eq.book:${bookId},ref_key.like.pages:${bookId}:*`).order('id').range(from, to)),
+    selectAll<ReadingLog>((from, to) => supabase.from('reading_log').select('*').eq('book_id', bookId).order('id').range(from, to)),
+  ])
+  const users = [...new Set([...rows.map((r) => r.user_id), ...logs.map((l) => l.user_id)])]
+  // Streak days to re-check start at the earliest day this book touched. When the
+  // entries are already gone, use the day its points were paid (minus one for time zones).
+  const dayBefore = (iso: string) => new Date(Date.parse(iso.slice(0, 10)) - 86_400_000).toISOString().slice(0, 10)
+  const since = [...logs.map((l) => l.date), ...rows.map((r) => dayBefore(r.created_at))].sort()[0] ?? '9999-12-31'
+
+  const plan = { points: rows, logs: logs.length, since, streaks: {} as Record<string, { remove: string[]; lower: { id: string; amount: number; description: string }[] }> }
+  if (!opts.dryRun) {
+    await inChunks(rows.map((r) => r.id), (ids) => supabase.from('points_transactions').delete().in('id', ids))
+    for (const t of [supabase.from('reading_log').delete().eq('book_id', bookId), supabase.from('book_challenges').delete().eq('book_id', bookId)]) {
+      const { error } = await t
+      if (error) throw new Error(error.message)
+    }
+  }
+
+  for (const userId of users) {
+    // In a dry run the book's own entries are still in the table, so leave them out.
+    plan.streaks[userId] = await reconcileStreaks(supabase, userId, since, { ignoreBookId: opts.dryRun ? bookId : undefined, dryRun: opts.dryRun })
+  }
+  return plan
+}
+
+// Re-check one reader's paid streak days against their entries as they are now,
+// from `since` on: remove a day nothing backs any more, and lower the days after
+// a removed day. With dryRun it only reports. `ignoreBookId` treats that book's
+// entries as already gone.
+async function reconcileStreaks(supabase: SupabaseClient, userId: string, since: string, opts: { ignoreBookId?: string; dryRun?: boolean } = {}) {
+  const [{ data: user }, allLogs, { data: books }, { data: settings }, paid] = await Promise.all([
+    supabase.from('users').select('second_language').eq('id', userId).single(),
+    selectAll<ReadingLog>((from, to) => supabase.from('reading_log').select('*').eq('user_id', userId).order('id').range(from, to)),
+    supabase.from('books').select('*'),
+    supabase.from('family_settings').select('*').eq('id', 1).single(),
+    selectAll<PointsTransaction>((from, to) => supabase.from('points_transactions').select('*').eq('user_id', userId).eq('kind', 'streak').order('id').range(from, to)),
+  ])
+  const remaining = opts.ignoreBookId ? allLogs.filter((l) => l.book_id !== opts.ignoreBookId) : allLogs
+  const expected = computeEarnedEvents(remaining, books ?? [], user ?? { second_language: null }, settings)
+  const fix = planStreakCleanup(expected, paid, since)
+  if (!opts.dryRun) {
+    await inChunks(fix.remove, (ids) => supabase.from('points_transactions').delete().in('id', ids))
+    for (const l of fix.lower) {
+      const { error } = await supabase.from('points_transactions').update({ amount: l.amount, description: l.description }).eq('id', l.id)
+      if (error) throw new Error(error.message)
+    }
+  }
+  return { ...fix, points: fix.remove.reduce((n, id) => n + (paid.find((t) => t.id === id)?.amount ?? 0), 0) + fix.lower.reduce((n, l) => n + ((paid.find((t) => t.id === l.id)?.amount ?? 0) - l.amount), 0) }
+}
+
+// Which of a reader's points for one book are no longer backed by their entries:
+// the finishing points if they are no longer on the last page, and any page-points
+// set that ends beyond the furthest page they have now reached.
+export function planEntryRevocation(rows: Pick<PointsTransaction, 'id' | 'ref_key'>[], bookId: string, totalPages: number, maxPage: number): string[] {
+  return rows
+    .filter((r) => (r.ref_key === `book:${bookId}` ? maxPage < totalPages : r.ref_key?.startsWith(`pages:${bookId}:`) && Number(r.ref_key.split(':')[2]) > maxPage))
+    .map((r) => r.id)
+}
+
+// Deleting a reading entry takes back the points that rested on it, and only
+// those: anything another entry still supports stays. Returns the points removed.
+export async function revokeForEntry(supabase: SupabaseClient, userId: string, bookId: string, date: string): Promise<number> {
+  const [{ data: book }, logs, rows] = await Promise.all([
+    supabase.from('books').select('total_pages').eq('id', bookId).single(),
+    selectAll<ReadingLog>((from, to) => supabase.from('reading_log').select('*').eq('user_id', userId).eq('book_id', bookId).order('id').range(from, to)),
+    selectAll<PointsTransaction>((from, to) =>
+      supabase.from('points_transactions').select('*').eq('user_id', userId)
+        .or(`ref_key.eq.book:${bookId},ref_key.like.pages:${bookId}:*`).order('id').range(from, to)),
+  ])
+  const maxPage = logs.reduce((m, l) => Math.max(m, l.current_page), 0)
+  const gone = planEntryRevocation(rows, bookId, book?.total_pages ?? Infinity, maxPage)
+  await inChunks(gone, (ids) => supabase.from('points_transactions').delete().in('id', ids))
+  const streaks = await reconcileStreaks(supabase, userId, date)
+  return rows.filter((r) => gone.includes(r.id)).reduce((n, r) => n + r.amount, 0) + streaks.points
+}

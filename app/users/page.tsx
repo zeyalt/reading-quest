@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { User, AVATAR_OPTIONS, AVATAR_COLORS } from '@/lib/types'
 import { useUser } from '@/components/UserContext'
+import PinPad from '@/components/PinPad'
 import { BookOpen, Trash2, Hand, Pencil, Check, X } from 'lucide-react'
 
 export default function UsersPage() {
   const router = useRouter()
-  const { setUser } = useUser()
+  const { user: current, setUser } = useUser()
+  const [removing, setRemoving] = useState<User | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
@@ -85,14 +87,27 @@ export default function UsersPage() {
     setSaving(false)
   }
 
-  async function handleDelete(id: string, e: React.MouseEvent) {
+  // Removing a reader deletes their whole history and points, so it asks for the parent PIN.
+  function handleDelete(u: User, e: React.MouseEvent) {
     e.stopPropagation()
-    if (!confirm('Remove this reader? Their reading history will be deleted.')) return
-    await fetch('/api/users', {
+    setRemoving(u)
+  }
+
+  async function confirmRemove(pin: string) {
+    const target = removing
+    setRemoving(null)
+    if (!target) return
+    const res = await fetch('/api/users', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
+      body: JSON.stringify({ id: target.id, pin }),
     })
+    if (!res.ok) {
+      setError((await res.json().catch(() => null))?.error ?? 'Could not remove the reader.')
+      return
+    }
+    // If this device was using that reader, go back to choosing who is reading.
+    if (current?.id === target.id) setUser(null)
     load()
   }
 
@@ -138,6 +153,9 @@ export default function UsersPage() {
         </div>
       ) : (
         <>
+          {error && !showAdd && (
+            <p role="alert" className="rounded-xl p-3 mb-3 text-sm font-bold" style={{ background: 'var(--error-bg)', color: 'var(--error-fg)' }}>{error}</p>
+          )}
           {/* User cards */}
           <div className="space-y-3 mb-4">
             {users.map((u) => {
@@ -241,7 +259,7 @@ export default function UsersPage() {
                           <Pencil size={18} />
                         </button>
                         <button
-                          onClick={(e) => handleDelete(u.id, e)}
+                          onClick={(e) => handleDelete(u, e)}
                           className="p-2 rounded-lg"
                           style={{ color: 'var(--color-muted)' }}
                           aria-label="Remove reader"
@@ -369,6 +387,14 @@ export default function UsersPage() {
             </div>
           )}
         </>
+      )}
+      {removing && (
+        <PinPad
+          title="Parent PIN needed"
+          subtitle={`Remove ${removing.name} and all their reading and points? This can't be undone.`}
+          onSuccess={confirmRemove}
+          onClose={() => setRemoving(null)}
+        />
       )}
     </div>
   )
